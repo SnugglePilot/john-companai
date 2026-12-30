@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en" data-climate="lion">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>John CompanAI</title>
+<meta name="claude:search" content="A phase-by-phase guide for running the Crown, the automated family in a solo or two-player game of John Company (second edition). Pick the Crown's current climate and walk the turn stop by stop. Each card says what the Crown does, how it breaks ties, and which favors promise cubes can buy. Includes a climate shift calculator and the Crown's voting plan for every law.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&amp;display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#turn" data-act="skip">Skip to the steps</a>
+
+<header class="top">
+  <div class="top__in">
+    <a class="brand" href="#turn" data-act="go" data-arg="turn">
+      <span class="hept brand__mark" aria-hidden="true"></span>
+      <span class="brand__name">John Compan<span class="brand__ai">AI</span></span>
+    </a>
+    <div id="climate"></div>
+  </div>
+</header>
+
+<div class="layout">
+  <button type="button" class="menu" data-act="menu" aria-expanded="false" aria-controls="ribbon">Stops</button>
+  <nav id="ribbon" class="rib" aria-label="Stops of the turn"></nav>
+  <button type="button" class="scrim" data-act="menu-close" aria-label="Close the list of stops" tabindex="-1"></button>
+  <div class="col">
+    <main id="main" tabindex="-1">
+      <noscript><p>This guide needs JavaScript to show the steps for the Crown's climate.</p></noscript>
+    </main>
+    <footer class="colophon">
+      <p>An unofficial player aid for John Company (second edition), designed by Cole Wehrle and published by Wehrlegig Games. The Crown was designed by Richard Wilkins.</p>
+      <p>Everything here is paraphrased from the Crown Handbook and the Rules of Play. Where they and this page disagree, they are right.</p>
+    </footer>
+  </div>
+</div>
+
+<script src="js/rules.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/state.js"></script>
+<script src="js/render.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

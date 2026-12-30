@@ -1,0 +1,11 @@
+{
+  "name": "john-companai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A phase-by-phase guide for running the Crown in solo or two-player John Company (second edition).",
+  "scripts": {
+    "check": "node tools/check.js",
+    "crown": "node tools/crown.js",
+    "serve": "python3 -m http.server 8710"
+  }
+}
