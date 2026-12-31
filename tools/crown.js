@@ -17,6 +17,8 @@
  *   --you a,b,c       questions answered "human"       (use "all")
  *   --answer id=opt   any other answer, e.g. --answer court=nobody --answer fam-1=writer --answer law=calico-acts
  *   --solo            a solo game (the default is two players)
+ *   --multi           a game for three or more players, which has no Crown
+ *   --players <n>     solo, two or multi
  *   --scenario 1710|long|1758|1813     (the default is 1710; 1813 has Deregulation, the Governor General and China)
  *   --dereg off|possible|on    --gg    --china    --difficulty easy|normal|hard|expert
  *   --json            print the view as JSON instead of text
@@ -57,6 +59,12 @@ while (args.length) {
   else if (a === '--dereg') o.settings.dereg = args.shift();
   else if (a === '--difficulty') o.settings.difficulty = args.shift();
   else if (a === '--solo') o.settings.players = 'solo';
+  else if (a === '--multi') o.settings.players = 'multi';
+  else if (a === '--players') {
+    var p = args.shift();
+    if (['solo', 'two', 'multi'].indexOf(p) < 0) fail('--players takes one of: solo, two, multi');
+    o.settings.players = p;
+  }
   else if (a === '--scenario') o.settings.scenario = args.shift();
   else if (a === '--text') o.text = true;
   else if (a === '--gg') o.settings.gg = true;
@@ -75,8 +83,28 @@ function show(id) {
   console.log(o.json ? JSON.stringify(v, null, 2) : E.toText(v));
 }
 
+// The ids of the questions written into the pages of one kind of game, whatever the scenario.
+function askedIn(settings) {
+  var ids = {};
+  ['1710', '1813'].forEach(function (sc) {
+    [false, true].forEach(function (gg) {
+      E.rulesFor(Object.assign({}, settings, { scenario: sc, gg: gg })).stops.forEach(function (s) {
+        (function walk(nodes) {
+          nodes.forEach(function (n) {
+            if (n.t !== 'branch') return;
+            ids[n.id] = true;
+            n.options.forEach(function (x) { walk(x.nodes); });
+          });
+        })(s.nodes);
+      });
+    });
+  });
+  return ids;
+}
+
 if (cmd === 'stops') {
   E.ribbon(ctx).forEach(function (g) {
+    if (!g.items.length) return;
     console.log(g.title);
     g.items.forEach(function (s) {
       console.log('  ' + (s.id + '                    ').slice(0, 18) + (s.numeral ? (s.numeral + '    ').slice(0, 5) : '     ') + s.title);
@@ -97,7 +125,13 @@ if (cmd === 'stops') {
   if (o.json) console.log(JSON.stringify({ stop: pos[0], paths: total }));
   else { found.forEach(function (l) { console.log(l); }); console.log(total + (total === 1 ? ' path' : ' paths') + ' through ' + pos[0]); }
 } else if (cmd === 'questions') {
-  var meta = E.branchMeta();
+  // Only the questions this kind of game asks: the Crown's are not asked of three or more players, nor theirs of it.
+  var all = E.branchMeta(), meta = {};
+  var here = askedIn(ctx.settings), there = askedIn(Object.assign({}, ctx.settings, { players: E.crownPlays(ctx.settings) ? 'multi' : 'two' }));
+  Object.keys(all).forEach(function (id) {
+    if (E.crownPlays(ctx.settings) ? (there[id] && !here[id]) : !here[id]) return;
+    meta[id] = E.crownPlays(ctx.settings) ? all[id] : Object.assign({}, all[id], { options: all[id].options.filter(function (x) { return x !== 'crown'; }) });
+  });
   if (o.json) console.log(JSON.stringify(meta, null, 2));
   else Object.keys(meta).forEach(function (id) {
     console.log((id + '                ').slice(0, 16) + (meta[id].turn ? 'each turn   ' : 'remembered  ') + (meta[id].stops.join(',') + '                         ').slice(0, 25) + meta[id].options.join(' | '));

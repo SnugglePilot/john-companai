@@ -8,6 +8,10 @@ Solo / Two players and for the scenario, and every page follows them. You keep
 the board and carry out the actions; the guide tells you what the Crown does at
 each step, how it breaks ties, and what your promise cubes can buy from it.
 
+With **Three or more** players the Crown is not in the game. The guide then
+walks the ordinary rules of every phase instead: the same turn, the same
+questions about the board, and none of the Crown's pages.
+
 This is an unofficial fan-made player aid. It is not affiliated with or
 endorsed by Wehrlegig Games, and you need the game and its Crown Handbook to
 play.
@@ -41,6 +45,10 @@ build.
   target, then the result of the check, and it lists losses, loot, trophies
   and the new Governorship as they apply.
 - After the last turn, Upkeep leads to **Final Scoring**.
+- Choosing **Three or more** on Setup removes the Crown: no climate bar, no
+  favors, no tie-breaks, no difficulty. Each office is taken to be filled
+  until you mark it vacant, and every check (Special Envoy, Administer, Trade,
+  Deploy, Govern, China) asks how the roll came out and shows what follows.
 - **Clear all saved decisions** (bottom of the sidebar) starts over.
 
 ## Tools
@@ -50,6 +58,9 @@ build.
     npm run crown -- show bombay --climate bear --crown all
     npm run crown -- turn --climate stag --you all
     npm run crown -- show family --solo            the solo rules (default: two players)
+    npm run crown -- turn --multi                  three or more players, no Crown
+    npm run crown -- questions --multi             only the questions that game asks
+    npm run crown -- show bombay --multi --answer m-trade-bombay=success
     npm run crown -- stops --scenario 1813         1710 (default), long, 1758 or 1813
     npm run crown -- shift 2 4 --climate lion      Standing 2, 4 successes
     npm run crown -- shift 4 --climate bull        no roll needed at this Standing
@@ -82,7 +93,9 @@ waits on a timer or rolls a die.
 compares it with `rules.js`, so a slip in the data fails the check. It also
 walks every way of answering the questions on Events in India and on the
 Presidency pages (`E.everyPath`), so no combination of answers leaves a page
-broken.
+broken. Games for three or more players get their own sweep: every page of
+every scenario, under every answer, must show no Crown step, favor, tie-break
+or wording.
 
 ## Sources
 
@@ -91,9 +104,14 @@ of the Rules of Play, both published by Wehrlegig Games. The Power Award
 values at Final Scoring are the End Game Scoring table printed on the board.
 The event tiles, Region Loss and the Elephant's March come from pages 28 to 33
 of the Rules of Play, and resolving a Deploy from pages 22 and 23.
+The pages for three or more players are paraphrased from the Rules of Play
+alone: setup (pages 4 and 5), negotiation (8), final scoring (9), the phases
+of the turn (10 to 36) and Deregulation (37 to 42). They live in `MULTI` in
+`js/rules.js`, one entry per stop, laid over the stop when the Crown does not
+play; a stop with no entry (the two Crown reference pages) is left out.
 Rules that differ
 between solo and two-player games, or between scenarios, are written once in
-`js/rules.js`, with `mode(two, solo)`, `scen({...})`, `flag(key, on, off)` or
+`js/rules.js`, with `mode(two, solo, multi)`, `scen({...})`, `flag(key, on, off)` or
 `only: {...}`. A rule the difficulty changes carries `only: { difficulty }`
 and is drawn with that difficulty's badge. Roll results are written `{1-2}`,
 `{3-4}` and `{5-6}` and drawn as dice. Where the handbook is silent the guide

@@ -157,6 +157,7 @@
   }
 
   function whoLine(n, view) {
+    if (view.crown === false) return '';
     if (n.who === 'crown') {
       return '<p class="card__who">' + hept(view.climate, 'hept--sm') + '<span>The Crown</span>' +
         (n.sig ? '<span class="card__clim">as ' + esc(view.climateName) + '</span>' : '') + '</p>';

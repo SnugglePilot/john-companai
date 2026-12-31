@@ -43,13 +43,14 @@ var heldOffices = [];
 function checkOnly(only, where) {
   if (!only) return;
   Object.keys(only).forEach(function (k) {
-    ok(['players', 'dereg', 'deregPossible', 'gg', 'china', 'difficulty', 'climate', 'ans', 'held'].indexOf(k) >= 0, where + ': unknown condition "' + k + '"');
+    ok(['players', 'crown', 'scenario', 'dereg', 'deregPossible', 'gg', 'china', 'difficulty', 'climate', 'ans', 'held'].indexOf(k) >= 0, where + ': unknown condition "' + k + '"');
   });
   if (only.held) {
     ok(Array.isArray(only.held.by) && only.held.by.length > 0 && Array.isArray(only.held.of) && only.held.of.length > 0, where + ': "held" names who and which offices');
     (only.held.of || []).forEach(function (id) { heldOffices.push([id, only.held.by, where]); });
   }
   (only.difficulty || []).forEach(function (d) { ok(DIFFS.indexOf(d) >= 0, where + ': unknown difficulty ' + d); });
+  (only.scenario || []).forEach(function (sc) { ok(['1710', 'long', '1758', '1813'].indexOf(sc) >= 0, where + ': unknown scenario ' + sc); });
   (only.climate || []).forEach(function (c) { ok(CL.indexOf(c) >= 0, where + ': unknown climate ' + c); });
 }
 // Every piece of text a rule shows: dice marks must be ones the page can draw.
@@ -148,17 +149,18 @@ function checkNodes(nodes, where, allowEmpty) {
   });
 }
 
-// mode(two, solo) values: each must offer exactly those two sides, and none may survive specialising.
-var MODES = ['two', 'solo'];
+// mode(two, solo, multi) values: each must offer exactly those three sides, and none may survive specialising.
+// MODES are the games the Crown plays in. With three or more players ('multi') it does not.
+var MODES = ['two', 'solo'], PLAYERS = ['two', 'solo', 'multi'];
 (function walkModes(v, where) {
   if (Array.isArray(v)) return v.forEach(function (x, i) { walkModes(x, where + '[' + i + ']'); });
   if (!v || typeof v !== 'object') return;
-  if (v.byPlayers) eq(Object.keys(v.byPlayers).sort(), ['solo', 'two'], where + ': mode() must give a two-player and a solo side');
+  if (v.byPlayers) eq(Object.keys(v.byPlayers).sort(), ['multi', 'solo', 'two'], where + ': mode() must give a two-player, a solo and a three-or-more side');
   if (v.bySetting) {
     ok(['scenario', 'dereg', 'gg', 'china'].indexOf(v.bySetting) >= 0, where + ': unknown fact "' + v.bySetting + '"');
     eq(Object.keys(v.cases).sort(), v.bySetting === 'scenario' ? ['1710', '1758', '1813', 'long'] : ['false', 'true'], where + ': a case for every value of ' + v.bySetting);
   }
-  if (v.only && v.only.players) ok(MODES.indexOf(v.only.players) >= 0, where + ': only.players must be solo or two');
+  if (v.only && v.only.players) [].concat(v.only.players).forEach(function (p) { ok(PLAYERS.indexOf(p) >= 0, where + ': only.players must be solo, two or multi'); });
   Object.keys(v).forEach(function (k) { if (k !== 'allow') walkModes(v[k], where + '.' + k); });
 })({ stops: R.STOPS, ties: R.TIES, settings: R.SETTINGS }, 'rules');
 checkText({ stops: R.STOPS, laws: R.LAWS, settings: R.SETTINGS }, 'rules');
@@ -219,7 +221,7 @@ ok(R.STOPS.every(function (s) { return s.id !== 'turn'; }), 'the turn-at-a-glanc
   eq(meta['fam-1'].clears, ['fam-2', 'fam-3'], 'changing the first family action drops the later ones');
   eq(meta['fam-law'].clears, ['fam-1', 'fam-2', 'fam-3'], 'changing the law drops the family actions');
   eq(meta.law.clears, ['law-answer'], 'a new law forgets the answer to the old one');
-  eq(E.turnAnswers(['revenue']).sort(), ['expect', 'loans'], 'the one-turn answers of a stop');
+  eq(E.turnAnswers(['revenue']).sort(), ['expect', 'loans', 'm-firm-pay'], 'the one-turn answers of a stop');
 })();
 
 eq(R.LAWS.length, 25, 'the voting plan lists 25 laws');
@@ -1671,6 +1673,363 @@ var pathsWalked = 0;
   }
 })();
 
+// ---------------------------------------------------------------- Three or more players: a game without the Crown
+// The figures here are typed from the Rules of Play, independently of rules.js.
+
+var multiViews = 0, multiPaths = 0;
+(function () {
+  var M = { players: 'multi' };
+  function st(o) { return E.normalize({ settings: Object.assign({ players: 'multi' }, o) }).settings; }
+  function at(stop, choices, settings, climate) { return E.view(stop, ctx(climate || 'lion', choices, st(settings))); }
+  function steps(v) { return flat(v.nodes).filter(function (n) { return n.kind === 'step'; }); }
+  function titles(v) { return steps(v).map(function (n) { return n.title; }); }
+  function said(v) { return steps(v).map(body).join(' | '); }
+  function asks(v) { return flat(v.nodes).filter(function (n) { return n.kind === 'branch'; }).map(function (n) { return n.id; }); }
+  function has(text, bit, msg) { ok(String(text).indexOf(bit) >= 0, msg + ': expected "' + bit + '" in "' + String(text).slice(0, 300) + '"'); }
+  function lacks(text, bit, msg) { ok(String(text).indexOf(bit) < 0, msg + ': did not expect "' + bit + '"'); }
+  function ids(settings) { return E.stops(st(settings)).map(function (s) { return s.id; }); }
+
+  // ---- which kind of game
+  eq(R.SETTINGS.players.options.map(function (o) { return o[0]; }), ['solo', 'two', 'multi'], 'setup offers solo, two players, and three or more');
+  eq(R.SETTINGS.players.options[2][1], 'Three or more', 'the third choice is named for what it is');
+  eq(E.normalize({ settings: M }).settings.players, 'multi', 'three or more is a game the guide knows');
+  eq([E.crownPlays({ players: 'solo' }), E.crownPlays({ players: 'two' }), E.crownPlays({}), E.crownPlays(M)], [true, true, true, false], 'the Crown plays with one or two, and not with three or more');
+  eq([E.playersOf(M), E.playersOf({ players: 'nine' })], ['multi', 'two'], 'playersOf knows the third kind of game');
+  ok(E.rulesFor(M) === E.rulesFor({ players: 'multi' }) && E.rulesFor(M) !== E.rulesFor({ players: 'two' }), 'the rules without the Crown are built once, apart from the others');
+
+  // ---- the stops: the turn is the same, the Crown's reference pages are gone
+  var TURN = ['setup', 'london', 'family', 'hiring', 'chairman', 'trade', 'shipping', 'military', 'bombay', 'madras', 'bengal', 'bonuses', 'revenue', 'events', 'parliament', 'upkeep', 'scoring'];
+  eq(ids({ scenario: '1710' }), TURN, '1710 without the Crown: every phase, and no reference pages');
+  eq(ids({ scenario: '1813' }), ['setup', 'london', 'family', 'firms', 'hiring', 'chairman', 'governor-general', 'shipping', 'military', 'bombay', 'madras', 'bengal', 'china', 'bonuses', 'revenue', 'events', 'parliament', 'upkeep', 'scoring'],
+    '1813 without the Crown: firms, the Governor General and China');
+  eq(ids({ scenario: 'long', dereg: 'possible' })[1], 'deregulate', 'the vote to deregulate keeps its stop');
+  ['two', 'solo'].forEach(function (p) {
+    ['1710', 'long', '1758', '1813'].forEach(function (sc) {
+      var crown = E.stops(E.normalize({ settings: { players: p, scenario: sc } }).settings).map(function (s) { return s.id; });
+      eq(ids({ scenario: sc }), crown.filter(function (id) { return id !== 'favors' && id !== 'ai-card'; }), sc + ': the same stops as a ' + p + ' game, less the two Crown references');
+    });
+  });
+  R.STOPS.forEach(function (s) {
+    eq(!!s.multi, s.id !== 'favors' && s.id !== 'ai-card', s.id + ': only the Crown references have no page for three or more');
+    if (!s.multi) return;
+    Object.keys(s.multi).forEach(function (k) { ok(['nodes', 'intro', 'figure', 'notice', 'holder'].indexOf(k) >= 0, s.id + ': a page for three or more may replace only what it shows, not "' + k + '"'); });
+  });
+  var ribbon = E.ribbon(ctx('lion', {}, st({})));
+  eq(ribbon.filter(function (g) { return g.id === 'ref'; }).map(function (g) { return g.items.length; }), [0], 'no reference group on the ribbon');
+  eq([E.view('favors', ctx('lion', {}, st({}))).id, E.view('ai-card', ctx('lion', {}, st({}))).id], ['setup', 'setup'], 'a link to a Crown reference page lands on a page that exists');
+
+  // ---- structure of the pages, in every scenario
+  var GAMES = [{ scenario: '1710' }, { scenario: '1710', gg: true, china: true }, { scenario: 'long', dereg: 'possible' }, { scenario: 'long', dereg: 'on', gg: true },
+    { scenario: '1758', dereg: 'possible', china: true }, { scenario: '1758', dereg: 'on' }, { scenario: '1813', dereg: 'on', gg: true, china: true }].map(st);
+  var crownOptions = branchOptions;
+  GAMES.forEach(function (g) {
+    var served = E.rulesFor(g), name = 'three or more ' + JSON.stringify(g);
+    ok(!/byPlayers|bySetting/.test(JSON.stringify(served)), name + ': a mode(), flag() or scen() value was not resolved');
+    eq(E.normalize({ settings: g }).settings, g, name + ': a game the scenario allows');
+    branchOptions = {};
+    served.stops.forEach(function (s) {
+      ok(!!s.title && typeof s.title === 'string' && (!s.intro || typeof s.intro === 'string'), name + ' ' + s.id + ': title and intro are text');
+      checkNodes(s.nodes, 'multi ' + s.id);
+      if (s.holder) ok(!!branchOptions[s.holder], name + ' ' + s.id + ': holder "' + s.holder + '" is not asked on its pages');
+    });
+    // A question both games ask keeps its answers, except that nothing is ever in the Crown's hands.
+    Object.keys(branchOptions).forEach(function (id) {
+      ok(branchOptions[id].indexOf('crown') < 0, name + ': "' + id + '" offers the Crown as an answer');
+      if (!crownOptions[id]) return ok(/^m-/.test(id), name + ': a question of its own, "' + id + '", is named m-…');
+      eq(branchOptions[id], crownOptions[id].filter(function (o) { return o !== 'crown'; }), name + ': "' + id + '" keeps the answers it has in the Crown\'s game');
+    });
+  });
+  branchOptions = crownOptions;
+
+  // ---- Setup (Rules of Play pp. 4-5)
+  var setup = at('setup', {}, { scenario: 'long' });
+  eq(setup.nodes.filter(function (n) { return n.kind === 'setting'; }).map(function (n) { return n.key; }), ['players', 'scenario', 'dereg'], 'setup: no difficulty to choose without the Crown');
+  eq(at('setup', {}, { scenario: '1710' }).nodes.filter(function (n) { return n.kind === 'setting'; }).map(function (n) { return n.key; }), ['players', 'scenario'], 'setup, 1710: players and scenario');
+  has(setup.nodes[0].help, 'the Crown is not in the game', 'setup: the choice says what it does');
+  eq(E.view('setup', ctx('lion', {}, { players: 'two' })).nodes[0].help, '', 'setup: nothing under the choice in a two-player game');
+  eq(titles(setup), ['Lay out the table', 'Lay out the scenario', 'Deal the setup cards', 'Finish the setup', 'Deals between players'], 'setup: the ordinary setup');
+  eq([setup.figure, setup.title], [null, 'Setting up the game'], 'setup: the Crown\'s portrait stays with the Crown');
+  ok(!!E.view('setup', ctx('lion', {}, { players: 'two' })).figure, 'setup: a two-player game keeps the portrait');
+  eq(setup.notice.length, 3, 'setup: the credits stay');
+  lacks(setup.notice.join(' '), 'Crown', 'setup: the credits do not name the Crown or its Handbook');
+  has(E.view('setup', ctx('lion', {}, { players: 'two' })).notice.join(' '), 'Richard Wilkins', 'setup: a Crown game still credits its designer');
+  var deal = stepOf('setup', 'Deal the setup cards', ctx('lion', {}, st({})));
+  has(body(deal), 'With five players, add three', 'setup: three extra cards with five players');
+  has(body(deal), 'With six, add six', 'setup: six extra cards with six players');
+  has(body(deal), 'deal them out evenly', 'setup: the cards are dealt evenly');
+  has(body(deal), 'Draft variant', 'setup: the draft variant');
+  has(body(stepOf('setup', 'Lay out the table', ctx('lion', {}, st({})))), 'Mark £5 on the Company Balance track', 'setup: the Balance starts at £5');
+  has(body(stepOf('setup', 'Finish the setup', ctx('lion', {}, st({})))), 'deal three', 'setup: a London Season display of three');
+  lacks(said(at('setup', {}, { scenario: '1710' })), 'firm cubes', 'setup, 1710: no firm pieces');
+  has(said(at('setup', {}, { scenario: '1813' })), 'firm cubes and strategy cards', 'setup, 1813: firm pieces');
+  eq(setup.next.id, 'family', 'setup leads to the Family phase, as the first turn skips the London Season');
+
+  // ---- London Season (pp. 11-12)
+  var london = at('london', {}, { scenario: 'long', dereg: 'on' });
+  eq(titles(london), ['Attrition', 'When an officeholder retires', 'Retirements', 'Special retirement', 'Prestige cards', 'Close the season'], 'london: the three steps, and the special retirement under Deregulation');
+  ok(titles(at('london', {}, {})).indexOf('Special retirement') < 0, 'london: no special retirement without Deregulation');
+  eq(texts(stepOf('london', 'Attrition', ctx('lion', {}, st({}))).list), ['{1-2} Nothing happens.', '{3-4} Add a fatigue to the office.', '{5+} The officeholder retires.'], 'london: attrition results');
+  has(body(stepOf('london', 'Attrition', ctx('lion', {}, st({})))), 'For the Chairman, add 1 more', 'london: the stress of being Chairman');
+  has(body(stepOf('london', 'Prestige cards', ctx('lion', {}, st({})))), 'Whoever spent the most on retirements goes first', 'london: prestige cards in order of spending');
+
+  // ---- Family (pp. 13-14)
+  var acts = body(stepOf('family', 'The six family actions', ctx('lion', {}, st({}))));
+  [['Purchase Shipyard: pay £2', 'a shipyard costs £2'], ['Purchase Workshop: pay £5', 'a workshop costs £5'], ['Purchase Luxury: pay £4', 'a luxury costs £4'],
+    ['score 2 victory points', 'a luxury is worth 2'], ['Enlist Writer:', 'writers'], ['Enlist Officer:', 'officers'], ['Seek Share:', 'shares']].forEach(function (x) { has(acts, x[0], 'family: ' + x[1]); });
+  eq(stepOf('family', 'The six family actions', ctx('lion', {}, st({}))).list.length, 6, 'family: six actions');
+  eq(asks(at('family', {}, {})), ['m-fam-vacant', 'm-fam-law'], 'family: two questions about the board, and none of the Crown\'s');
+  eq(titles(at('family', { 'm-fam-vacant': 'yes', 'm-fam-law': 'yes' }, {})), ['Take turns', 'The six family actions', 'An extra writer', 'Extra action', 'Short of pieces', 'New Company shares'], 'family: yes to both');
+  eq(titles(at('family', { 'm-fam-vacant': 'no', 'm-fam-law': 'no' }, {})), ['Take turns', 'The six family actions', 'Short of pieces', 'New Company shares'], 'family: no to both shows nothing more');
+  has(body(stepOf('family', 'Take turns', ctx('lion', {}, st({})))), 'takes it twice', 'family: the opportunity marker doubles an action');
+
+  // ---- Firms (pp. 37-40)
+  eq(titles(at('firms', {}, { scenario: '1813' })), ['Firm investments', 'Company shares that cannot be used', 'Form a firm', 'Invest in a firm', 'Ships for a firm', 'Hostile takeover', 'Mergers', 'Firm strategy'], 'firms: the whole phase');
+  var firms = said(at('firms', {}, { scenario: '1813' }));
+  ['Add £5 from the bank', 'ten shares at most', '£3 from the London treasury', '£3 if it is unfatigued, £2 if it is fatigued', 'Hobnob'].forEach(function (x) { has(firms, x, 'firms'); });
+
+  // ---- Hiring (pp. 14-16)
+  var hiring = at('hiring', {}, {});
+  eq(titles(hiring), ['How hiring works', 'Nepotism', 'Promotions', 'No candidates, or nobody to hire', 'Who hires whom'], 'hiring: the procedure, then who hires whom');
+  eq(branchOf('hiring', 'm-court', ctx('lion', {}, st({}))).options.map(function (o) { return o.label; }), ['Yes', 'No', 'The Court is empty'], 'hiring: the three ways an election can go');
+  eq(titles(at('hiring', { 'm-court': 'no' }, {})).slice(4, 6), ['The former Chairman chooses', 'The new Chairman'], 'hiring: no majority, so the former Chairman picks');
+  has(said(at('hiring', { 'm-court': 'empty' }, {})), 'The former Chairman becomes Chairman again', 'hiring: an empty Court');
+  var pools = texts(stepOf('hiring', 'Who hires whom', ctx('lion', {}, st({}))).list).join(' ').replace(/\*/g, '');
+  ['Director of Trade: the Chairman hires any officeholder except the Chairman or a Governor', 'Manager of Shipping: the Chairman hires any writer', 'Military Affairs: the Chairman hires any Commander',
+    'Presidents: the Director of Trade hires any writer or Governor', 'Governors: the President of that Presidency hires any writer or officer'].forEach(function (x) { has(pools, x, 'hiring pools'); });
+  lacks(pools, 'Superintendent', 'hiring: no Superintendent until China opens');
+  var poolsGG = texts(stepOf('hiring', 'Who hires whom', ctx('lion', {}, st({ scenario: '1813' }))).list).join(' ').replace(/\*/g, '');
+  has(poolsGG, 'Presidents: the Governor General hires', 'hiring under a Governor General');
+  has(poolsGG, 'Superintendent of Trade in China: the Chairman hires any writer', 'hiring: the Superintendent');
+  lacks(poolsGG, 'Governors:', 'hiring: no Governors under a Governor General');
+  lacks(poolsGG, 'Director of Trade', 'hiring: no Director of Trade under a Governor General');
+
+  // ---- The offices: filled until said to be vacant
+  [['trade', 'trade', 'Special Envoy'], ['shipping', 'shipping', 'Fit, buy and lease'], ['military', 'military', 'Two Army transfers'], ['bombay', 'pres-bombay', 'Order of business'], ['bombay', 'cmd-bombay', 'Deploy']].forEach(function (x) {
+    var b = branchOf(x[0], x[1], ctx('lion', {}, st({})));
+    eq([b.options.map(function (o) { return o.id; }), b.selected], [['you', 'vacant'], 'you'], x[1] + ': filled or vacant, and filled to begin with');
+    ok(titles(at(x[0], {}, {})).indexOf(x[2]) >= 0, x[0] + ': its steps show without a click');
+    var stale = {}; stale[x[1]] = 'crown';
+    eq(titles(at(x[0], stale, {})), titles(at(x[0], {}, {})), x[1] + ': an office left with the Crown by an earlier game counts as filled');
+    var vacant = {}; vacant[x[1]] = 'vacant';
+    ok(titles(at(x[0], vacant, {})).indexOf(x[2]) < 0, x[1] + ': vacant, so its steps are gone');
+  });
+  eq(branchOf('bombay', 'cmd-bombay', ctx('lion', {}, st({}))).options.map(function (o) { return o.label; }), ['Yes', 'No Commander'], 'the Commander question is answered in its own words');
+  eq(titles(at('chairman', {}, {})), ['Company Operation', 'Success checks', 'Seek debt', 'Allocate the Company Balance'], 'chairman: nothing to ask, the office is never vacant');
+  eq(asks(at('chairman', { chairman: 'vacant' }, {})), [], 'chairman: an old "vacant" answer changes nothing');
+  var debt = body(stepOf('chairman', 'Seek debt', ctx('lion', {}, st({}))));
+  has(debt, 'up to three times', 'chairman: three advances of Debt'); has(debt, '£5', 'chairman: £5 an advance'); has(debt, 'majority of Company shares', 'chairman: more needs the Court');
+  eq(texts(stepOf('chairman', 'Success checks', ctx('lion', {}, st({}))).list).map(function (l) { return l.slice(0, 5); }), ['{1-2}', '{3-4}', '{5-6}'], 'chairman: the three results of a check');
+  var ship = body(stepOf('shipping', 'Fit, buy and lease', ctx('lion', {}, st({}))));
+  ['£2 or less', 'Fit a ship: £3', 'Buy a Company ship: £5', 'Lease an extra ship: £2', 'consent is not needed'].forEach(function (x) { has(ship, x, 'shipping'); });
+  has(body(stepOf('military', 'Appoint Commanders', ctx('lion', {}, st({})))), 'Nepotism rule does not apply', 'military: appointing is not hiring');
+
+  // ---- Director of Trade: the Special Envoy is a check
+  eq(asks(at('trade', {}, {})), ['trade', 'm-envoy'], 'trade: the envoy\'s result is asked');
+  eq(titles(at('trade', { 'm-envoy': 'failure' }, {})), ['Special Envoy', 'The envoy fails', 'Two transfers'], 'trade: a failed envoy may try again');
+  eq(titles(at('trade', { 'm-envoy': 'catastrophe' }, {})), ['Special Envoy', 'Catastrophic failure', 'Two transfers'], 'trade: a catastrophe');
+  has(said(at('trade', { 'm-envoy': 'catastrophe' }, {})), 'Flip the office card and put it in the Vacant Offices box', 'trade: a catastrophe empties the office');
+  eq(asks(at('trade', { 'm-envoy': 'success' }, {})), ['trade', 'm-envoy', 'm-envoy-pick'], 'trade: a success asks what was opened');
+  var china = at('trade', { 'm-envoy': 'success', 'm-envoy-pick': 'china' }, {});
+  ok(titles(china).indexOf('Trade with China opens') >= 0 && flat(china.nodes).some(function (n) { return n.kind === 'setting' && n.key === 'china'; }), 'trade: opening China shows the switch for it');
+  eq(E.branchMeta()['m-envoy'].clears, ['m-envoy-pick'], 'trade: a new envoy forgets what the last one opened');
+
+  // ---- A Presidency (pp. 20-24)
+  var pres = at('bombay', {}, {});
+  eq(titles(pres), ['Order of business', 'Local alliances', 'Deploy', 'Trade'], 'presidency: order, Commander, Trade');
+  eq(asks(pres), ['pres-bombay', 'm-gov-bombay', 'cmd-bombay', 'dep-bombay', 'm-trade-bombay'], 'presidency: its questions');
+  var noPres = at('bombay', { 'pres-bombay': 'vacant' }, {});
+  eq(titles(noPres), ['No President', 'Local alliances', 'Deploy'], 'presidency: no President, so no Trade');
+  has(said(noPres), 'nobody can approve a local alliance. None can be bought', 'presidency: no President, no local alliances');
+  eq(asks(noPres).indexOf('m-trade-bombay'), -1, 'presidency: no Trade question without a President');
+  eq(titles(at('bombay', { 'cmd-bombay': 'vacant' }, {})), ['Order of business', 'No Commander', 'Trade'], 'presidency: no Commander');
+  var adm = at('bombay', { 'm-gov-bombay': 'yes', 'm-adm-bombay': 'success' }, {});
+  eq(titles(adm).slice(1, 4), ['Governors: Administer', 'A successful Administer', 'After every roll'], 'governor: a successful Administer');
+  var won = stepOf('bombay', 'A successful Administer', ctx('lion', { 'm-gov-bombay': 'yes', 'm-adm-bombay': 'success' }, st({})));
+  eq(won.list.length, 3, 'governor: three results to choose from');
+  ['Build Company Ship', 'Commission Regiment', 'Tax: add £2', '£1 more if its previous roll this turn was not a success', "after this Governor's first this turn adds one unrest"].forEach(function (x) { has(body(won), x, 'governor'); });
+  eq(titles(at('bombay', { 'm-gov-bombay': 'yes', 'm-adm-bombay': 'failure' }, {})).slice(2, 4), ['A failed Administer', 'After every roll'], 'governor: a failure adds unrest and the pool shrinks');
+  eq(titles(at('bombay', { 'm-gov-bombay': 'yes', 'm-adm-bombay': 'catastrophe' }, {})).slice(2, 4), ['A failed Administer', 'Catastrophic failure'], 'governor: a catastrophe adds unrest and ends the office');
+  eq(titles(at('bombay', { 'm-gov-bombay': 'no' }, {}))[1], 'No Governors here', 'governor: none');
+  eq(asks(at('bombay', {}, { gg: true })).indexOf('m-gov-bombay'), -1, 'governor: not asked under a Governor General');
+  var trade = at('bombay', { 'm-trade-bombay': 'success' }, {});
+  eq(titles(trade).slice(-3), ['Trade', 'Fill orders', 'Pay the traders'], 'trade action: a success fills orders and pays');
+  var tr = said(trade);
+  ['£1 each from the Presidency treasury', 'one die for each region declared beyond the home region', 'The first writer goes on the home port', 'The President takes £1 from the bank for each order filled',
+    'Each player takes £1 from the bank for each of their writers placed', 'once a turn at most', 'filled-order tokens'].forEach(function (x) { has(tr, x, 'trade action'); });
+  lacks(tr, 'initiative', 'trade action: no initiative without firms');
+  has(said(at('bombay', { 'm-trade-bombay': 'success' }, { scenario: '1813' })), 'initiative', 'trade action: initiative once firms trade');
+  eq(titles(at('bombay', {}, { scenario: '1813' }))[0], 'Firms trading here', 'presidency: firms roll first under Deregulation');
+  eq(titles(at('bombay', { 'm-trade-bombay': 'failure' }, {})).slice(-1), ['The Trade fails'], 'trade action: a failure');
+  has(said(at('bombay', { 'm-trade-bombay': 'catastrophe' }, {})), 'the Chairman sets the order of whatever is left to do in Bombay', 'trade action: a catastrophe leaves the Presidency to the Chairman');
+  // The Deploy resolver is the one the Crown's game uses.
+  var dep = at('madras', { 'dep-madras': 'outside', 'dep-roll-madras': 'failure' }, {});
+  has(said(dep), 'The Commander may try again while the Army has pieces left to exhaust', 'deploy: a failure, said of the Commander');
+  lacks(said(dep), 'You may try again', 'deploy: nobody is addressed as "you"');
+  has(said(E.view('madras', ctx('lion', { 'cmd-madras': 'you', 'dep-madras': 'outside', 'dep-roll-madras': 'failure' }, { players: 'two' }))), 'You may try again', 'deploy: a two-player game keeps its wording');
+  ok(titles(at('madras', { 'dep-madras': 'outside', 'dep-roll-madras': 'success' }, {})).indexOf('Divide the loot') >= 0, 'deploy: a success divides the loot');
+
+  // ---- Governor General and China (pp. 25-26)
+  var gg = at('governor-general', { 'm-govern': 'success' }, { scenario: '1813' });
+  eq(titles(gg), ['Collect from the regions', 'Govern', 'A successful Govern'], 'governor general: collect, govern, succeed');
+  ['£3 to the Company Balance for each Company-controlled region', 'Each 6 rolled puts one unrest in every Company-controlled region', 'once a turn at most', 'a different region for each Tax'].forEach(function (x) { has(said(gg), x, 'governor general'); });
+  has(said(at('governor-general', { 'm-govern': 'failure' }, { scenario: '1813' })), 'Place one unrest in every Company-controlled region', 'governor general: a failure');
+  eq(titles(at('governor-general', { 'm-govern': 'catastrophe' }, { scenario: '1813' })).slice(-2), ['A failed Govern', 'Catastrophic failure'], 'governor general: a catastrophe');
+  var ch = at('china', { 'm-china': 'success' }, { scenario: '1813' });
+  ['one die for each ship in China', 'export icon', 'Add £4 to the Company Balance for each export icon', 'takes £1 from the bank for each of those icons'].forEach(function (x) { has(said(ch), x, 'china'); });
+  has(said(at('china', { 'm-china': 'failure' }, { scenario: '1813' })), 'no second attempt', 'china: one attempt');
+
+  // ---- Bonuses and Revenue (p. 27)
+  eq(texts(stepOf('bonuses', 'Collect bonuses', ctx('lion', {}, st({}))).list), ['Each shipyard whose ship has been fitted.', 'Each workshop.'], 'bonuses: £1 for each fitted shipyard and each workshop');
+  eq(E.view('bonuses', ctx('lion', {}, st({}))).intro, 'Every player collects.', 'bonuses: no word of the Crown');
+  eq(titles(at('revenue', {}, {})), ['Company expenses', 'Dividends', 'If Standing reaches the leftmost space'], 'revenue: expenses, then dividends');
+  eq(asks(at('revenue', {}, {})), ['loans', 'expect'], 'revenue: asks about loans and expectations, and never who is Chairman');
+  var loans = stepOf('revenue', 'Emergency loans', ctx('lion', { loans: 'no' }, st({})));
+  has(body(loans), 'Each adds £5 to the Balance and one Company Debt', 'revenue: emergency loans');
+  lacks(body(loans), 'Crown', 'revenue: the loans say nothing of the Crown');
+  has(body(stepOf('revenue', 'Dividends', ctx('lion', {}, st({})))), 'The Chairman counts as a share', 'revenue: the Chairman is a share');
+  eq(titles(at('revenue', { 'm-firm-pay': 'no' }, { scenario: '1813' })).slice(0, 5), ['Firms settle first', 'Firm expenses', 'A firm that cannot pay', 'Dissolving a firm', 'Firm dividends'], 'revenue: firms settle first under Deregulation');
+
+  // ---- Events: the resolver, without the Crown's card
+  var crisis = { event: 'crisis', 'ev-crisis': 'company-invasion' };
+  ok(titlesOf('events', ctx('lion', crisis, { players: 'two' })).indexOf('If the Crown commands that Army') >= 0, 'events: the Crown\'s defence in a two-player game');
+  ok(titles(at('events', crisis, {})).indexOf('If the Crown commands that Army') < 0 && titles(at('events', crisis, {})).indexOf('Mount a defence') >= 0, 'events: the same defence without the Crown\'s card');
+  has(said(at('events', {}, { scenario: '1813' })), "A firm's ships count as being in the sea zone of its strategy", 'events: firms and storms');
+  lacks(said(at('events', {}, {})), 'firm', 'events: no firms without Deregulation');
+
+  // ---- Parliament (pp. 34-36)
+  var parl = at('parliament', {}, {});
+  eq(titles(parl), ['Choose the law', 'Choose the policy', 'Open the debate', 'Vote', 'The Opposition', 'After the vote'], 'parliament: the ordinary procedure');
+  eq(flat(parl.nodes).filter(function (n) { return n.kind === 'tool'; }).length, 0, 'parliament: none of the Crown\'s calculators');
+  eq(asks(parl), ['law-result'], 'parliament: one question');
+  ['up to three', 'A dilemma ends the drawing', 'first space that matches the icon', 'Each £1 spent from the family treasury is one vote', 'Opposition Leader'].forEach(function (x) { has(said(parl), x, 'parliament'); });
+  eq(branchOf('parliament', 'law-result', ctx('lion', {}, st({}))).lead, 'At -1 support or less the law fails. Otherwise it passes.', 'parliament: when a law fails');
+  var passed = at('parliament', { 'law-result': 'pass', 'm-law': 'governor-general' }, {});
+  ok(titles(passed).indexOf('A Governor General is appointed') >= 0 && flat(passed.nodes).some(function (n) { return n.kind === 'setting' && n.key === 'gg'; }), 'parliament: the Governor General law shows its switch');
+  ok(flat(at('parliament', { 'law-result': 'pass', 'm-law': 'envoy-to-china' }, {}).nodes).some(function (n) { return n.kind === 'setting' && n.key === 'china'; }), 'parliament: the Envoy to China law shows its switch');
+  eq(asks(at('parliament', { 'law-result': 'pass' }, { scenario: '1813' })), ['law-result'], 'parliament, 1813: both offices exist already, so the law is not asked about');
+  has(said(at('parliament', { 'law-result': 'fail' }, {})), 'The new Prime Minister moves the policy to either adjacent space', 'parliament: a failed law');
+  var dv = at('deregulate', {}, { scenario: 'long', dereg: 'possible' });
+  eq([titles(dv), asks(dv)], [['Is a vote due?', 'How the vote runs'], ['dereg-vote']], 'deregulation vote: when, how, and how it went');
+
+  // ---- Upkeep and Final Scoring (pp. 9, 36)
+  eq(titles(at('upkeep', { 'last-turn': 'no' }, {})), ['Upkeep', 'Refresh'], 'upkeep: pay, then refresh');
+  var score = at('scoring', { 'final-turn': '7-8', fate: 'yes' }, {});
+  eq(titles(score), ['After the game ends', 'Count power', 'Power Award', 'The Court', 'Final Retirement', 'The winner'], 'scoring: the ordinary steps');
+  var award = stepOf('scoring', 'Power Award', ctx('lion', { 'final-turn': '7-8' }, st({})));
+  eq(texts(award.list), ['Most power: *8* victory points.', 'Second-most power: *4* victory points.'], 'scoring: first and second place score');
+  eq(award.notes.length, 2, 'scoring: both tie rules apply with three or more');
+  eq(titles(at('scoring', { fate: 'no' }, {})).slice(-3), ['The Court and workshops', 'Consequence of failure', 'The winner'], 'scoring: a failed Company, with no solo table');
+  eq(titles(at('scoring', {}, { scenario: '1813' }))[1], 'Firms score first', 'scoring: firms first under Deregulation');
+
+  // ---- The state: moving between the two kinds of game
+  var s0 = S.initial();
+  s0 = S.reduce(s0, { type: 'branch', id: 'chairman', val: 'crown' });
+  s0 = S.reduce(s0, { type: 'go', id: 'ai-card' });
+  var s1 = S.reduce(s0, { type: 'set', key: 'players', val: 'multi' });
+  eq([s1.settings.players, S.model(s1).crown, S.model(s1).view.id], ['multi', false, 'setup'], 'state: choosing three or more leaves a Crown-only page for one that exists');
+  eq(S.model(s0).crown, true, 'state: the Crown plays until then');
+  eq(s1.choices.chairman, 'crown', 'state: answers are kept, in case the table goes back');
+  var s2 = S.reduce(S.reduce(s1, { type: 'go', id: 'trade' }), { type: 'branch', id: 'trade', val: 'vacant' });
+  eq([s2.stop, s2.choices.trade], ['trade', 'vacant'], 'state: an office can be marked vacant');
+  eq(S.model(s2).ribbon.map(function (g) { return g.items.filter(function (i) { return i.holder; }).map(function (i) { return i.id + ':' + i.holder; }); }).reduce(function (a, b) { return a.concat(b); }, []), ['trade:vacant'],
+    'state: the ribbon marks only a vacancy');
+  var s3 = S.reduce(S.reduce(s2, { type: 'branch', id: 'm-envoy', val: 'success' }), { type: 'branch', id: 'no-such-question', val: 'x' });
+  eq(S.reduce(s2, { type: 'branch', id: 'trade', val: 'crown' }).choices.trade, 'crown', 'state: the reducer still knows the Crown\'s answers');
+  var s4 = S.reduce(S.reduce(S.reduce(s2, { type: 'go', id: 'parliament' }), { type: 'branch', id: 'law-result', val: 'pass' }), { type: 'branch', id: 'm-law', val: 'governor-general' });
+  s4 = S.reduce(s4, { type: 'toggle', key: 'gg' });
+  eq([s4.settings.gg, S.model(s4).sequence.indexOf('governor-general') >= 0, S.model(s4).sequence.indexOf('trade')], [true, true, -1], 'state: passing the Governor General law swaps the office on the ribbon');
+  var back = S.reduce(s4, { type: 'set', key: 'players', val: 'two' });
+  eq([S.model(back).crown, back.choices.chairman], [true, 'crown'], 'state: back to two players, the Crown and its offices return');
+  eq([s3.choices['m-envoy'], s3.choices['no-such-question']], ['success', undefined], 'state: a check result is kept, and an unknown question is ignored');
+
+  // ---- Every page, every game, every answer: nothing of the Crown shows
+  var CROWN_WORDS = /Crown|AI card|AI deck|climate|favor|promise cube|Button|Handbook|soloist|solo game|human|as usual/i;
+  var grid = [];
+  [['1710', ['off']], ['long', ['possible', 'on']], ['1758', ['possible', 'on']], ['1813', ['on']]].forEach(function (sc) {
+    sc[1].forEach(function (dr) {
+      (sc[0] === '1813' ? [[true, true]] : [[false, false], [false, true], [true, false], [true, true]]).forEach(function (f) {
+        grid.push(st({ scenario: sc[0], dereg: dr, gg: f[0], china: f[1] }));
+      });
+    });
+  });
+  grid.forEach(function (g) { eq(g.players, 'multi', 'the sweep visits games for three or more'); });
+  var sets = [{}].concat(Object.keys(optionIds).map(allOf), [Object.assign(allOf('you'), allOf('yes'), allOf('success')), Object.assign(allOf('vacant'), allOf('no'))]);
+  var mbad = 0;
+  function mtrouble(msg) { mbad++; if (mbad < 8) failures.push('three or more: ' + msg); }
+  grid.forEach(function (g) {
+    sets.forEach(function (chs) {
+      ['lion', 'peacock'].forEach(function (cl) {
+        var c = { climate: cl, settings: g, choices: chs, shift: { standing: 3, successes: 2 } };
+        E.stops(g).forEach(function (s) {
+          var v = E.view(s.id, c), where = s.id + ' ' + JSON.stringify({ settings: g, choices: chs });
+          multiViews++;
+          inspect(v, s, g, cl, where);
+          if (v.crown !== false) mtrouble('a page that thinks the Crown plays: ' + where);
+          flat(v.nodes).forEach(function (n) {
+            if (n.kind === 'tool') mtrouble('a Crown calculator in ' + where);
+            if (n.kind === 'setting' && n.key === 'difficulty') mtrouble('the difficulty in ' + where);
+            if (n.kind === 'branch' && n.options.some(function (o) { return o.id === 'crown' || /Crown|Human/.test(o.label); })) mtrouble('the Crown offered as an answer in ' + where);
+            if (n.kind !== 'step') return;
+            if (n.who === 'crown') mtrouble('a Crown step "' + n.title + '" in ' + where);
+            if (n.favors.length) mtrouble('a favor under "' + n.title + '" in ' + where);
+            if (n.ties.length) mtrouble('a tie-break under "' + n.title + '" in ' + where);
+          });
+          var words = E.toText({ title: v.title, eyebrow: v.eyebrow, crown: false, intro: v.intro, notice: v.notice, nodes: v.nodes.filter(function (n) { return n.kind !== 'setting'; }) });
+          var hit = CROWN_WORDS.exec(words);
+          if (hit) mtrouble('"' + hit[0] + '" on ' + where);
+          if (/climate:/.test(E.toText(v).split('\n')[0])) mtrouble('the climate in the heading of ' + where);
+          if (V) {
+            var html = V.stopHTML(v, {});
+            if (/card__who|class="hept|step--crown|arm--crown|favor/.test(html)) mtrouble('Crown markup on ' + where);
+          }
+        });
+        if (V) {
+          var rib = V.ribbonHTML(E.ribbon(c), 'chairman', E.sequence(g));
+          if (badText(rib) || />Crown<|>Human<|Favors|Tie-breaks/.test(rib)) mtrouble('the ribbon names the Crown for ' + JSON.stringify(g));
+        }
+      });
+    });
+    // Answers do not depend on the climate, which a game without the Crown does not have.
+    E.stops(g).forEach(function (s) {
+      eq(E.toText(E.view(s.id, { climate: 'bull', settings: g, choices: sets[2] })), E.toText(E.view(s.id, { climate: 'bear', settings: g, choices: sets[2] })), s.id + ': the same page whatever climate was left behind');
+    });
+  });
+  ok(mbad === 0, 'the sweep of games for three or more found ' + mbad + ' problems');
+
+  // ---- Every way through every page ends, and reads cleanly
+  [st({ scenario: '1710' }), st({ scenario: '1813' }), st({ scenario: 'long', dereg: 'on', gg: false, china: true })].forEach(function (g) {
+    E.stops(g).forEach(function (s) {
+      var n = E.everyPath(s.id, { climate: 'lion', settings: g, choices: {} }, function (v, chs) {
+        if (badText(E.toText(v)) || CROWN_WORDS.test(E.toText(Object.assign({}, v, { nodes: v.nodes.filter(function (x) { return x.kind !== 'setting'; }) })))) {
+          if (mbad++ < 8) failures.push('three or more: a bad path through ' + s.id + ' ' + JSON.stringify(chs));
+        }
+      }, 20000);
+      ok(n > 0 && n < 20000, s.id + ': its paths can all be walked (' + n + ')');
+      multiPaths += n;
+    });
+  });
+  eq(E.everyPath('chairman', { settings: st({}) }), 1, 'chairman without the Crown: one way through');
+  eq(E.everyPath('parliament', { settings: st({}) }), 4, 'parliament without the Crown: failed, or passed with one of three kinds of law');
+  eq(E.everyPath('trade', { settings: st({}) }), 4, 'director of trade: an envoy that fails, fails badly, or opens one of two things (the office counts as filled)');
+  eq(E.everyPath('trade', { settings: st({}), choices: { trade: 'vacant' } }), 1, 'director of trade: vacant, so nothing to ask');
+
+  // ---- On the page
+  if (V) {
+    var page = V.stopHTML(at('bombay', { 'm-gov-bombay': 'yes' }, {}), {});
+    ok(/data-arg="m-adm-bombay" data-val="success"[^>]*>[\s\S]*?roll--ok[\s\S]*? Success<\/button>/.test(page), 'the Administer results are buttons that carry their dice');
+    ok(/aria-pressed="true" data-act="branch" data-arg="pres-bombay" data-val="you"/.test(page), 'an office shows as filled without a click');
+    ok(!/card__who/.test(page), 'no "You" or "As usual" over the steps');
+    ok(/card__who/.test(V.stopHTML(E.view('london', ctx('lion', {}, { players: 'two' })), {})), 'a two-player game keeps those labels');
+    var setupHTML = V.stopHTML(at('setup', {}, {}), {});
+    ok(/data-val="multi"[^>]*>Three or more<\/button>/.test(setupHTML), 'setup: a button for three or more');
+    ok(!/<figure/.test(setupHTML), 'setup: no portrait');
+    var app = read('js/app.js'), css = read('css/style.css');
+    ok(/data-crown/.test(app) && /removeAttribute\('data-climate'\)/.test(app), 'the page drops the climate colour and bar without the Crown');
+    ok(/m\.crown \? V\.climateBarHTML/.test(app), 'the climate bar is drawn only when the Crown plays');
+    ok(/:root\[data-crown="off"\]/.test(css), 'the stylesheet knows a game without the Crown');
+  }
+})();
+
 var quiet = process.argv.indexOf('--quiet') >= 0;
 if (failures.length) {
   console.error('FAIL  ' + failures.length + ' failed, ' + passed + ' passed');
@@ -1679,9 +2038,10 @@ if (failures.length) {
 }
 if (!quiet) {
   console.log('ok    ' + passed + ' checks passed');
-  console.log('      ' + views + ' views built: ' + settingsGrid.length + ' games x ' + answerSets.length + ' answer sets and ' + smallGrid.length + ' games x ' + extraSets.length +
+  console.log('      ' + (views - multiViews) + ' views built: ' + settingsGrid.length + ' games x ' + answerSets.length + ' answer sets and ' + smallGrid.length + ' games x ' + extraSets.length +
     ' more, each in 5 climates' + (V ? ' and rendered to HTML' : ' (render.js not present yet: HTML not checked)'));
   console.log('      ' + pathsWalked + ' ways through Events in India and the Presidency pages walked to the end');
   console.log('      ' + votes + ' votes in Parliament and ' + plans + ' runs of the Family phase walked');
+  console.log('      ' + multiViews + ' views and ' + multiPaths + ' paths of games for three or more players, where the Crown does not play');
 }
 process.exit(0);

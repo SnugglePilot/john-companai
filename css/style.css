@@ -129,7 +129,7 @@
   --peacock: #7d56c4;  --peacock-on: #ffffff; --peacock-ink: #c3a9f3; --peacock-soft: #291d44;
 }
 
-/* The page wears the Crown's current climate. */
+/* The page wears the Crown's current climate. Without the Crown (three or more players) it keeps the first, red. */
 :root,
 :root[data-climate="lion"]    { --c: var(--lion);    --c-on: var(--lion-on);    --c-ink: var(--lion-ink);    --c-soft: var(--lion-soft); }
 :root[data-climate="bull"]    { --c: var(--bull);    --c-on: var(--bull-on);    --c-ink: var(--bull-ink);    --c-soft: var(--bull-soft); }
@@ -713,6 +713,8 @@ button, select { font: inherit; color: inherit; }
   html { scroll-padding-top: 5.5rem; }
   /* The name scrolls away; the climate stays pinned. */
   .top { top: -2.9rem; }
+  /* With three or more players there is no climate bar to keep in reach, so the header scrolls away. */
+  :root[data-crown="off"] .top { position: static; }
   .top__in { display: block; padding: 0 1rem 0.5rem; }
   .brand { height: 2.9rem; align-items: center; margin: 0; }
   .brand__name { font-size: 1.5rem; }

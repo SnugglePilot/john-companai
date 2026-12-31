@@ -18,7 +18,11 @@
  *              fresh   true when answering it again starts every question beneath it again
  *   plan     the Crown's family actions: a chain of picks down its climate's list
  *   by(...)  a value that depends on the Crown's climate
- *   mode(two, solo)  a value that differs between a two-player game and a solo game
+ *   mode(two, solo, multi)  a value that differs between a two-player game, a solo game and one with
+ *            three or more players (which has no Crown). Left out, the third is the two-player value.
+ *   stop.multi   what a stop shows with three or more players: { nodes, intro, ... } laid over the stop.
+ *            A stop with no `multi` is not part of that game. Favors, tie-breaks and Crown steps never show there.
+ *   branch.def   the answer a question starts with (an office is taken to be filled until said to be vacant)
  *   flag(key, on, off)  a value that turns on a yes/no fact: 'dereg' (in effect), 'gg', 'china'
  *   scen({...})  a value for each scenario: '1710', 'long', '1758', '1813'
  *   only: { players, dereg, gg, china, difficulty: [...], climate: [...], ans: { branchId: [optionId] } }
@@ -61,8 +65,10 @@
   }
   function dice(n) { return n === 1 ? '1 die' : n + ' dice'; }
   // mode(a, b) -> a in a two-player game, b in a solo game
-  function mode(two, solo) { return { byPlayers: { two: two, solo: solo } }; }
-  var SOLO = { players: 'solo' }, TWO = { players: 'two' };
+  function mode(two, solo, multi) { return { byPlayers: { two: two, solo: solo, multi: multi === undefined ? two : multi } }; }
+  // withCrown(a, b) -> a in any game the Crown plays in, b with three or more players
+  function withCrown(crown, multi) { return mode(crown, crown, multi); }
+  var SOLO = { players: 'solo' }, TWO = { players: 'two' }, NOT_SOLO = { players: ['two', 'multi'] };
   var EASY = { difficulty: ['easy'] }, NORMAL = { difficulty: ['normal'] }, HARDER = { difficulty: ['hard', 'expert'] }, EXPERT = { difficulty: ['expert'] };
   var GENTLER = { difficulty: ['easy', 'normal'] };
   // flag('china', a, b) -> a while trade with China is open, b while it is not. Also 'gg' and 'dereg'.
@@ -108,21 +114,27 @@
   var SETTINGS = {
     players: {
       label: 'Players', type: 'choice', def: 'two',
-      options: [['solo', 'Solo'], ['two', 'Two players']]
+      options: [['solo', 'Solo'], ['two', 'Two players'], ['multi', 'Three or more']],
+      help: mode('', '', 'With three or more players the Crown is not in the game. The guide walks the ordinary rules of each phase instead.')
     },
     scenario: {
       label: 'Scenario', type: 'choice', def: '1710',
       options: [['1710', '1710'], ['long', 'Long 1710'], ['1758', '1758'], ['1813', '1813']],
       // Describes the scenario that is picked, so it reads after the choice.
-      help: scen({
+      help: withCrown(scen({
         '1710': 'The rules recommend this one for a first game against the Crown. It has no Deregulation, so no vote and no Firms phase. The Company starts with a Director of Trade, and trade with China is closed.',
         long: 'It begins exactly as 1710 does and may run to eight turns. The Prime Minister can call a vote to deregulate. The Company starts with a Director of Trade, and trade with China is closed.',
         '1758': 'The Company still has its monopoly, but the Prime Minister can call a vote to deregulate. The Company starts with a Director of Trade, and trade with China is closed.',
         '1813': 'Deregulation is in effect from the first turn. The Governor General stands in the place of the Director of Trade, and trade with China is open.'
-      })
+      }), scen({
+        '1710': 'The one to play first. It has no Deregulation, so no vote and no Firms phase. The Company starts with a Director of Trade, and trade with China is closed.',
+        long: 'It begins exactly as 1710 does and may run to eight turns, often twice as long. The Prime Minister can call a vote to deregulate.',
+        '1758': 'For players who know 1710. The Company still has its monopoly, but the Prime Minister can call a vote to deregulate.',
+        '1813': 'The most advanced, and best with five or six players. Deregulation is in effect from the first turn, the Governor General stands in the place of the Director of Trade, and trade with China is open.'
+      })),
     },
     difficulty: {
-      label: 'Difficulty', type: 'choice', def: 'normal',
+      label: 'Difficulty', type: 'choice', def: 'normal', crown: true,
       options: [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['expert', 'Expert']],
       lead: 'It changes the setup, one favor, and how the Crown spends at the Final Retirement. Whatever it changes carries a badge in its colour.'
     },
@@ -566,7 +578,9 @@
         opt('failure', '{3-4} Failure', [
           losses(),
           table('The Deploy fails', {
-            text: crownCommands ? 'Nothing else happens.' : 'Nothing else happens. You may try again while the Army has pieces left to exhaust.'
+            text: crownCommands ? 'Nothing else happens.' : withCrown(
+              'Nothing else happens. You may try again while the Army has pieces left to exhaust.',
+              'Nothing else happens. The Commander may try again while the Army has pieces left to exhaust.')
           })
         ]),
         opt('catastrophe', '{5-6} Catastrophic failure', [
@@ -896,8 +910,8 @@
               'Second-most power: nothing. In a solo game only first place scores.'
             ]),
           notes: [
-            { only: TWO, text: 'A tie for the most: each tied family scores ' + a.second + ' instead, and nobody else scores.' },
-            { only: TWO, text: 'A tie for second: nobody scores for second.' }
+            { only: NOT_SOLO, text: 'A tie for the most: each tied family scores ' + a.second + ' instead, and nobody else scores.' },
+            { only: NOT_SOLO, text: 'A tie for second: nobody scores for second.' }
           ]
         })
       ]);
@@ -905,6 +919,1130 @@
   }
 
   // ---------------------------------------------------------------- The stops
+
+  // ---- What the Crown's game and the game without it share.
+  var CREDIT = {
+    game: 'An unofficial player aid for [John Company (second edition)](https://wehrlegig.com/products/john-company-second-edition), designed by Cole Wehrle and published by Wehrlegig Games.',
+    licence: 'The game is licensed under [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).',
+    page: 'This page was made by Andy Moore. Send feedback through [andymoore.dev](https://andymoore.dev).'
+  };
+  function scenarioLayout(more) {
+    more = more || [];
+    return table('Lay out the scenario', {
+      list: scen({
+        '1710': [
+          'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
+          'Passed at the start: Royal Protection.'
+        ].concat(more),
+        long: [
+          'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
+          'Passed at the start: Royal Protection.',
+          "If the vote to deregulate passes later, switch Deregulation to In effect, here or on the vote's own stop."
+        ].concat(more),
+        '1758': [
+          'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
+          'Passed at the start: Calico Acts.',
+          "If the vote to deregulate passes later, switch Deregulation to In effect, here or on the vote's own stop."
+        ].concat(more),
+        '1813': [
+          'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
+          'Passed at the start: Military Oversight, Calico Acts and Deregulation.',
+          'The Governor General law goes back in the box.'
+        ].concat(more)
+      })
+    });
+  }
+
+  function deregVote() {
+    return branch('dereg-vote', 'How did the vote go?', [
+      opt('none', 'No vote', [
+        table('No vote this turn', { text: 'Move on to the London Season.' })
+      ]),
+      opt('pass', 'It passed', [
+        table('Deregulation passes', {
+          steps: [
+            'Lower Company Debt one space for every two Debt.',
+            'Move Standing to the space marked S.',
+            'The Prime Minister takes a passed-law token.',
+            'Deregulation is now in effect: switch it on below.'
+          ]
+        }),
+        setting('dereg')
+      ]),
+      opt('fail', 'It failed', [
+        table('Deregulation fails', {
+          list: [
+            'Place or flip the Company share victory point token in the Court.',
+            'Shares can never be worth more than 3 either way.',
+            'The Prime Minister stays in power.',
+            'The law is kept for a later vote.'
+          ]
+        })
+      ])
+    ], { turn: true });
+  }
+
+  function newShares() {
+    return table('New Company shares', {
+      steps: [
+        'For each Company Debt, move the rightmost family member on the Stock Exchange into the Court and lower Debt by one.',
+        'When the Debt is gone, slide the remaining pieces as far right as they will go.'
+      ]
+    });
+  }
+
+  function lastTurn() {
+    return branch('last-turn', 'Was this the final turn of the game?', [
+      opt('no', 'No', [
+        table('Refresh', {
+          list: [
+            'Return writers to their Presidencies.',
+            'Return filled-order tokens and Presidency dividers to the supply.',
+            'Return extra ships to the supply.',
+            'Exhausted officers and regiments become active. Active local alliances are exhausted.',
+            'Advance the turn marker.'
+          ]
+        })
+      ]),
+      opt('yes', 'Yes', [
+        table('The game is over', {
+          text: 'Skip the Refresh and go to Final Scoring.',
+          link: { to: 'scoring', label: 'Final Scoring' }
+        })
+      ])
+    ], { turn: true });
+  }
+  // ================================================================ three or more players
+  // With three or more players the Crown is not in the game. MULTI holds what each stop shows then: the
+  // ordinary rules of the phase, paraphrased from the Rules of Play, with a question wherever the board
+  // or a roll decides what happens next. A stop that is not listed here is not part of that game.
+
+  // A success check and its three results.
+  function check(id, q, success, failure, catastrophe, o) {
+    var n = ask(id, q, [
+      opt('success', '{1-2} Success', success),
+      opt('failure', '{3-4} Failure', failure),
+      opt('catastrophe', '{5-6} Catastrophic failure', catastrophe)
+    ], { lead: 'The lowest die rolled decides.' });
+    Object.keys(o || {}).forEach(function (k) { n[k] = o[k]; });
+    return n;
+  }
+  // What a catastrophic failure costs the office that rolled it.
+  function dismissed(holder, more) {
+    return table('Catastrophic failure', {
+      steps: [
+        'The ' + holder + " goes back to its family's supply.",
+        'Flip the office card and put it in the Vacant Offices box.',
+        'Return any fatigue that was on the card to the supply.',
+        'The office takes no more actions this turn.'
+      ].concat(more || [])
+    });
+  }
+  // An office is taken to be filled until it is said to be vacant.
+  function office(id, name, nodes, vacant, q, labels) {
+    labels = labels || ['Filled', 'Vacant'];
+    return branch(id, q || 'Is the office of ' + name + ' filled?', [
+      opt('you', labels[0], nodes),
+      opt('vacant', labels[1], vacant || [table('No ' + name, { text: VACANT_NOTE })])
+    ], { def: 'you' });
+  }
+  // The new Chairman takes the chair.
+  function seated(title) {
+    return table(title, {
+      steps: [
+        'The new Chairman takes the Chairman marker.',
+        'They move one of their Company shares to the Chairman slot.'
+      ],
+      notes: [
+        'That piece still counts as a share, but it cannot be traded.',
+        { only: { dereg: true }, text: 'Nor can it be used to form a firm or to invest in one.' }
+      ]
+    });
+  }
+  var CHINA_OPENS = [
+    'Set the Superintendent of Trade in China overlay beside the Bengal Presidency and take its office card.',
+    'The Chairman hires any writer for it at once.'
+  ];
+  function yesNo(id, q, yes, no, o) {
+    return branch(id, q, [opt('yes', 'Yes', yes), opt('no', 'No', no)], Object.assign({ turn: true }, o));
+  }
+
+  // A Governor's Administer action, roll by roll.
+  function administer(id, name) {
+    var after = table('After every roll', {
+      list: [
+        'Lower the dice pool by one, whatever the result.',
+        'The Governor may Administer again while dice remain, or stop.'
+      ]
+    });
+    return yesNo('m-gov-' + id, 'Does ' + name + ' have a Governor?', [
+      table('Governors: Administer', {
+        text: 'Each Governor in turn takes as many Administer actions as it likes.',
+        list: [
+          "The Governor starts with a pool of dice equal to the number on its office card.",
+          'Each Administer is a check rolled with every die left in the pool. There is no penalty.'
+        ]
+      }),
+      check('m-adm-' + id, 'How did the Administer check come out?', [
+        table('A successful Administer', {
+          steps: [
+            'The Governor takes £1 from the bank, and £1 more if its previous roll this turn was not a success.',
+            'Then it chooses one of the three results below.'
+          ],
+          list: [
+            '*Build Company Ship:* with no Company ship in the region, place one there, half built. With one already there, move it to the sea zone of this Presidency.',
+            '*Commission Regiment:* place a regiment from the supply in the Army of this Presidency.',
+            "*Tax:* add £2 from the bank to the Company Balance or to the President's treasury, all to one. Each Tax after this Governor's first this turn adds one unrest to the region."
+          ]
+        }),
+        after
+      ], [
+        table('A failed Administer', { text: 'Add one unrest to the region.' }),
+        after
+      ], [
+        table('A failed Administer', { text: 'Add one unrest to the region.' }),
+        dismissed('Governor')
+      ], { lead: 'Choose again for each Administer action. The lowest die rolled decides.' })
+    ], [
+      table('No Governors here', { text: 'Nothing to do. Move on to the Commander.' })
+    ], { turn: false, only: { gg: false } });
+  }
+
+  // The President's Trade action.
+  function tradeAction(id, name) {
+    return [
+      table('Trade', {
+        text: 'The President may Trade at any point in the order, so long as it does not interrupt another position.',
+        steps: [
+          'Declare the regions to trade in. The home region must be one of them.',
+          'Buy dice at £1 each from the Presidency treasury.',
+          'Take away one die for each region declared beyond the home region.',
+          'Roll.'
+        ],
+        notes: [
+          'A region cannot be declared if there are not ships enough to reach it, or a closed order blocks the way.',
+          "No President may fill an order in another Presidency's home region, even a vacant one."
+        ]
+      }),
+      check('m-trade-' + id, 'How did the Trade check come out?', [
+        table('Fill orders', {
+          steps: [
+            "Place one writer of this Presidency on an open, empty order for each ship in the Presidency's sea zone.",
+            'The first writer goes on the home port, the order marked with a thick black line.',
+            'Each writer after that goes next to one already placed, and only in the declared regions.',
+            'Place as many as possible.',
+            'Raise the Company Balance by the value of each order filled.'
+          ],
+          notes: [
+            'Out of writers with ships to spare: mark the orders with filled-order tokens instead.',
+            'A writer placed next to a writer of another Presidency: put a Presidency divider on the connection.',
+            { only: { dereg: true }, text: "The President's initiative is the ships in the sea zone, less the 1s and 2s rolled. Firms that traded here and the Company fill orders from the lowest initiative to the highest, and the President settles ties." },
+            { only: { dereg: true }, text: 'An order a firm has already filled this turn pays half its value, rounded down.' }
+          ]
+        }),
+        table('Pay the traders', {
+          list: [
+            'The President takes £1 from the bank for each order filled.',
+            'Each player takes £1 from the bank for each of their writers placed on an order.'
+          ],
+          notes: ['A President trades successfully once a turn at most.']
+        })
+      ], [
+        table('The Trade fails', {
+          text: "The President may try again later in this Presidency's operations, if the treasury can pay for another check."
+        })
+      ], [
+        dismissed('President', ['With no President, the Chairman sets the order of whatever is left to do in ' + name + '.'])
+      ])
+    ];
+  }
+
+  function presidencyMulti(id, name) {
+    var noPresident = {}; noPresident['pres-' + id] = ['vacant'];
+    return {
+      intro: 'The President decides the order in which the Governors, the Commander and the Trade action go.',
+      nodes: [
+        table('Firms trading here', {
+          only: { dereg: true },
+          steps: [
+            'Before anything else, every firm whose strategy names this Presidency reveals it.',
+            'Each rolls one die for every £1 it bid, and pays the bid to the bank.',
+            'With at least one 1 or 2 rolled, the firm may trade. Its initiative is its ships less the 1s and 2s rolled.',
+            'Orders are filled later, once the President has made a successful Trade roll.',
+            'If the President is vacant or does not trade, the firms fill their orders once the Commander and the Governors have had the chance to act, and the Chairman settles ties in initiative.'
+          ],
+          notes: [
+            'A firm fills up to one more order than it has ships, starting from the home port on its strategy and tracing a path back to it through orders it has filled.',
+            "It marks each with a filled-order token and adds the order's value to its India treasury. An order already filled this turn pays half, rounded down.",
+            'Then it advances its Value marker one space for each £6 added to the India treasury this turn.'
+          ]
+        }),
+        office('pres-' + id, 'President of ' + name, [
+          table('Order of business', {
+            list: [
+              'The President chooses the order in which each Governor, the Commander and the Trade action go.',
+              'Every position must be given the chance to act. None is obliged to.',
+              'Each finishes all of its actions before the next begins.'
+            ]
+          })
+        ], [
+          table('No President', {
+            list: [
+              'The Chairman decides the order of the Commander and the Governors.',
+              'There is no Trade action.',
+              'Nobody can approve local alliances.'
+            ]
+          })
+        ]),
+        administer(id, name),
+        office('cmd-' + id, 'Commander', [
+          table('Local alliances', {
+            only: { held: { by: ['you'], of: ['pres-' + id] } },
+            list: [
+              'The Commander may ask the President for the money to buy local alliances in this Army box.',
+              "Each costs the amount printed on it, paid from the President's treasury, and moves to the top half of the box.",
+              'A local alliance can be used once in the turn it is bought, for a Deploy or for a defence in the Events in India, and its strength cannot be split.'
+            ]
+          }),
+          table('Local alliances', {
+            only: { ans: noPresident },
+            text: 'With no President, nobody can approve a local alliance. None can be bought.'
+          }),
+          table('Deploy', {
+            text: 'The Commander may Deploy as often as it wishes and can afford. Each Deploy needs a target.',
+            list: [
+              "The Presidency's home region.",
+              'A region that belongs to this Presidency.',
+              'A region that borders a region belonging to this Presidency.'
+            ],
+            notes: [
+              "Never another Presidency's home region, nor a Company-controlled region that belongs to another Presidency.",
+              'A Company-controlled region can be the target only while it has a closed order or unrest.'
+            ]
+          }),
+          deployFlow(id, false)
+        ], [
+          table('No Commander', { text: 'This Army takes no actions.' })
+        ], 'Does the Army of ' + name + ' have a Commander?', ['Yes', 'No Commander'])
+      // Trade needs a President: with none, the question at the top of the page has said so already.
+      ].concat(tradeAction(id, name).map(function (n) {
+        n.only = Object.assign({}, n.only, { held: { by: ['you'], of: ['pres-' + id] } });
+        return n;
+      }))
+    };
+  }
+
+  var MULTI = {
+    setup: {
+      figure: null,
+      notice: [
+        CREDIT.game,
+        'Everything here is paraphrased from the Rules of Play. ' + CREDIT.licence,
+        CREDIT.page
+      ],
+      nodes: [
+        setting('players'),
+        setting('scenario'),
+        setting('dereg'),
+        table('Lay out the table', {
+          steps: [
+            'Put the board and the trays in the middle of the table.',
+            'Shuffle the India event tiles and set them beside the board.',
+            'Put the local alliance tiles in the Army boxes that list them.',
+            'Mark £5 on the Company Balance track.',
+            'Put the four power tokens on their spaces of the Power track.',
+            'Each player takes a family board, its pieces and their promise cards, and marks 0 on the Victory Point track.',
+            { only: { scenario: ['long', '1758', '1813'] }, text: 'For Deregulation, each player also takes their firm cubes and strategy cards.' },
+            'Put each loot token in its region, £ side up.',
+            'Keep the towers, domes, flags and the decks of cards within reach.'
+          ]
+        }),
+        scenarioLayout(['Mark the starting turn on the Turn track, and point the arm of the Prime Minister dial at the matching date.']),
+        table('Deal the setup cards', {
+          steps: [
+            'Take the player setup cards that match the scenario.',
+            "With five players, add three of the scenario's extra cards. With six, add six.",
+            'Shuffle them and deal them out evenly.',
+            'Each player takes everything shown on their cards.'
+          ],
+          list: [
+            'An office: put a family member on its space and take the office card.',
+            'A writer, an officer or an Officer-in-Training: put a family member in the matching box.',
+            'A Commander: put a family member in the Commander slot of that Army. A Commander has no office card.',
+            'A share: put a family member in the Court of Directors.',
+            'A shipyard: take one, and put its ship in the sea zone shown, or on the shipyard if it is unfitted.',
+            'A workshop: take one.',
+            'A luxury: take one and score 2 victory points for it.',
+            'Cash: take it from the bank.'
+          ],
+          notes: ['Draft variant: once the cards are dealt, each player keeps one and passes the rest to the left, until none are left.']
+        }),
+        table('Finish the setup', {
+          steps: [
+            'Set the office cards nobody holds beside the board.',
+            'Shuffle the prestige and blackmail cards together and deal three as the London Season display: prestige cards faceup, blackmail cards facedown.',
+            'Shuffle the law cards that are left and set the deck beside the board.'
+          ]
+        }),
+        table('Deals between players', {
+          text: 'This is a game of negotiation. Most things can change hands at any time.',
+          list: [
+            'Can be traded: enterprises, facedown blackmail cards, family cash, shares and promise cards.',
+            'Cannot be traded: officeholders, writers, officers, pieces on prizes, spouses, passed laws, played blackmail cards, the Prime Minister dial and trophies.',
+            "The Chairman's own share cannot be traded.",
+            'A deal that changes hands on the spot is binding. Any other is not.',
+            'Nothing that changes hands works twice in the same turn.',
+            'A promise card can be called in to make its guarantor keep it, though never once the game is over.'
+          ]
+        })
+      ]
+    },
+
+    deregulate: {
+      nodes: [
+        table('Is a vote due?', {
+          text: 'Look at the Company Standing and Company Debt markers.',
+          list: [
+            'Either marker on a lined space: the Prime Minister may call the vote.',
+            'Either marker on a starred space: the Prime Minister must call it.',
+            'Neither: there is no vote. Move on to the London Season.'
+          ]
+        }),
+        table('How the vote runs', {
+          list: [
+            'It is voted on like any other law, starting with the Prime Minister.',
+            'It has no policy.',
+            'The Prime Minister may vote against it.'
+          ]
+        }),
+        deregVote()
+      ]
+    },
+
+    london: {
+      nodes: [
+        table('Attrition', {
+          text: 'Everyone rolls at the same time.',
+          steps: [
+            'Roll one die for each occupied office card.',
+            'For each fatigue on the card, add 1 to the number rolled.',
+            'For the Chairman, add 1 more to the number rolled.'
+          ],
+          list: [
+            '{1-2} Nothing happens.',
+            '{3-4} Add a fatigue to the office.',
+            '{5+} The officeholder retires.'
+          ]
+        }),
+        table('When an officeholder retires', {
+          steps: [
+            'Move the family member to the Pensioners box.',
+            'Flip the office card to its vacant side and put it in the Vacant Offices box.',
+            'Return any fatigue that was on the card to the supply.'
+          ]
+        }),
+        table('Retirements', {
+          text: 'Starting with the Chairman and going clockwise, each player may retire their pensioners. If the Chairman has just retired, start with the former Chairman.',
+          steps: [
+            'Choose a prize for the pensioner.',
+            'Set its cost beside your play area. It is paid to the bank when the season closes.',
+            'Move the pensioner onto the prize.',
+            'Score the victory points it shows.'
+          ],
+          notes: [
+            'Most prizes also carry an upkeep, paid in the Upkeep phase, and window icons, which a window tax makes you pay for.',
+            "A spouse's retirement discount lowers the cost, once each London Season."
+          ]
+        }),
+        table('Special retirement', {
+          only: { dereg: true },
+          list: [
+            'Each player with at least one firm share may take one more retirement, using a piece from their supply in place of a pensioner.',
+            'It may cost no more than the highest total dividend paid by a firm they hold a share in.',
+            'A firm whose dividend cube is unplaced or on zero cannot be used.',
+            'One special retirement at most, however many firms.'
+          ]
+        }),
+        table('Prestige cards', {
+          list: [
+            'Each player who retired someone this turn must take or discard one card from the London Season display.',
+            'Whoever spent the most on retirements goes first.',
+            "Ties go to the most window icons, this turn's retirements included, then clockwise from the Prime Minister.",
+            'The player choosing may peek at any blackmail card in the display.',
+            'If the display runs out, the players still to choose are skipped.'
+          ]
+        }),
+        table('Close the season', {
+          list: [
+            'Discard what is left in the display.',
+            'Deal three new cards, blackmail facedown. Do this even if no card was taken.',
+            'Return any family members still in the Pensioners box to their supplies.',
+            "Pay the bank for this turn's retirements."
+          ]
+        })
+      ]
+    },
+
+    family: {
+      intro: 'Each player takes one family action. Then Company Debt may turn pieces on the Stock Exchange into shares.',
+      nodes: [
+        table('Take turns', {
+          list: [
+            'Start with the Chairman and go clockwise.',
+            'Each player chooses one family action and puts their opportunity marker on it.',
+            'If the marker was already on that action when the phase began, the player takes it twice.'
+          ]
+        }),
+        table('The six family actions', {
+          list: [
+            '*Enlist Writer:* put a family member in one of the three Writers boxes.',
+            '*Enlist Officer:* put a family member in the Officers-in-Training box.',
+            '*Seek Share:* put a family member on an empty space of the Stock Exchange and pay the bank the price on that space.',
+            '*Purchase Shipyard:* pay £2 and take a shipyard, with its ship on it.',
+            '*Purchase Workshop:* pay £5 and take a workshop.',
+            '*Purchase Luxury:* pay £4, take a luxury and score 2 victory points.'
+          ]
+        }),
+        yesNo('m-fam-vacant', 'Are four or more offices vacant?', [
+          table('An extra writer', {
+            text: 'Each player who takes Enlist Writer may place one more writer, once this turn.'
+          })
+        ], []),
+        yesNo('m-fam-law', 'Does a passed law grant an extra family action?', [
+          table('Extra action', {
+            list: [
+              'After their own action, each player may take the action named on the law.',
+              'Only the most recently passed extra action can be used.',
+              'The opportunity marker never doubles it, and does not move to it.'
+            ]
+          })
+        ], [], { turn: false }),
+        table('Short of pieces', {
+          list: [
+            "A player who must place a family member and has none in supply takes one back from a prize, and loses that prize's victory points.",
+            'A player who can take no action at all takes none, and returns the opportunity marker to their supply.'
+          ]
+        }),
+        newShares()
+      ]
+    },
+
+    firms: {
+      nodes: [
+        table('Firm investments', {
+          list: [
+            'There is no turn order. Anyone may act at any time, and the step ends when nobody wants to do more.',
+            "A firm's manager settles questions of timing within the firm. The Prime Minister settles them between firms."
+          ]
+        }),
+        table('Company shares that cannot be used', {
+          list: [
+            'Weak shares: while Company Standing or Company Debt is on a lined space, no Company share may be used to form a firm or to invest.',
+            'Immature shares: a Company share created this turn may not be invested, whoever holds it now.'
+          ]
+        }),
+        table('Form a firm', {
+          text: 'For a player who does not manage a firm.',
+          steps: [
+            'Return one of your Company shares to your supply, or flip one of your workshops to its invested side.',
+            'Flip your family board to its firm charter.',
+            "Put a family member from your supply in the firm's Shares box.",
+            'Put one cube on the leftmost space of the Value track. The other will record dividends.',
+            "Add £5 from the bank to the firm's London treasury."
+          ]
+        }),
+        table('Invest in a firm', {
+          text: "This needs the consent of the firm's manager.",
+          steps: [
+            'Return one of your Company shares to your supply, or flip one of your workshops to its invested side.',
+            "Add £5 from the bank to the firm's London treasury.",
+            "Put a family member in the firm's Shares box."
+          ],
+          notes: [
+            'An invested workshop pays no bonus, and scores nothing if the Company fails.',
+            'A firm holds ten shares at most. With ten it can still take an investment, but no new share is made.',
+            "Family cash can never move into or out of a firm's treasuries."
+          ]
+        }),
+        table('Ships for a firm', {
+          list: [
+            "Fit a ship from a shipyard onto the firm's charter: £3 from the London treasury, with the consent of the shipyard's owner.",
+            "Buy a player-owned ship out of the Company, with its owner's consent: £3 if it is unfatigued, £2 if it is fatigued. The money goes to the Manager of Shipping's treasury.",
+            'A firm cannot take Company ships or extra ships.'
+          ]
+        }),
+        table('Hostile takeover', {
+          text: "For a player who manages no firm and has the consent of players holding a majority of a firm's shares.",
+          steps: [
+            'Flip your board to its firm charter.',
+            "Put your two cubes on the same spaces as that firm's.",
+            'Move its ships, treasuries and shares to your board.',
+            'The former manager takes back their cubes and flips their board to its family side.'
+          ]
+        }),
+        table('Mergers', {
+          list: [
+            'Any number of firms may merge, if every shareholder of every firm involved consents.',
+            'The firm with the highest value remains. If they are tied, the players choose among those tied.',
+            'The others hand over their treasuries, shares and ships, and flip back to their family side.',
+            "Shares may change hands as part of the deal. Shares beyond ten go back to their owners' supplies, with their consent.",
+            'The whole deal is one immediate transfer, so it is binding.'
+          ]
+        }),
+        table('Firm strategy', {
+          text: 'When the investing is done, every manager decides in secret and at the same time.',
+          steps: [
+            'Choose a sea zone and its home port by placing the matching strategy card facedown. This needs at least one ship, though the home port may be closed.',
+            "Put the money to spend on trade, taken from the firm's London treasury, on the matching box of the firm board, and keep it covered.",
+            'When everyone is ready, reveal the money. The cards stay facedown.'
+          ],
+          notes: [
+            'Hobnob: the firm does not trade and pays no dividends, though it still pays expenses. No money goes on it, and the firm keeps its dividend marker where it is.',
+            'A firm gets one trade attempt a turn.'
+          ]
+        })
+      ]
+    },
+
+    hiring: {
+      nodes: [
+        table('How hiring works', {
+          list: [
+            'Offices are filled in ascending order of the number on the back of the office card.',
+            'The back of the card names the office that hires and the pool of candidates.',
+            'The family member hired moves to the office, and its player takes the office card.'
+          ]
+        }),
+        table('Nepotism', {
+          list: [
+            'To hire your own family member you need the spoken consent of every other player with a candidate in the pool.',
+            'This does not apply to electing the Chairman.'
+          ]
+        }),
+        table('Promotions', {
+          steps: [
+            'When an officeholder is promoted, flip the card of the office left behind and add it to the vacant offices, in its place in the order.',
+            'Move any fatigue from the old card to the new one.'
+          ]
+        }),
+        table('No candidates, or nobody to hire', {
+          text: 'An office with no eligible candidate, or whose hiring office is vacant, is skipped. It stays vacant for the turn, takes no actions and hires nobody.'
+        }),
+        branch('m-court', 'Chairman election: can a candidate win the support of a majority of Company shares?', [
+          opt('yes', 'Yes', [
+            seated('A Chairman is elected')
+          ]),
+          opt('no', 'No', [
+            table('The former Chairman chooses', {
+              list: [
+                'The former Chairman picks any player with at least one Company share, themselves included.',
+                'The Nepotism rule does not apply.'
+              ]
+            }),
+            seated('The new Chairman')
+          ]),
+          opt('empty', 'The Court is empty', [
+            table('An empty Court', {
+              steps: [
+                'The former Chairman becomes Chairman again.',
+                'They put a family member from their supply in the Chairman slot.',
+                'With none in supply, they must take one from a prize if they can.'
+              ],
+              notes: ['If they cannot do that either, there is no Chairman this turn.']
+            })
+          ])
+        ], {
+          turn: true,
+          lead: "Only when the Chairman's office is vacant. The former Chairman announces how many shares make a majority: more than half of them. Any player with a share may stand, and the election ends the moment a candidate has that many shares behind them."
+        }),
+        table('Who hires whom', {
+          list: [
+            { only: { gg: false }, text: '*Director of Trade:* the Chairman hires any officeholder except the Chairman or a Governor. If every office is vacant, any writer.' },
+            { only: { gg: true }, text: '*Governor General:* the Chairman hires any officeholder except the Chairman. If every office is vacant, any writer.' },
+            '*Manager of Shipping:* the Chairman hires any writer.',
+            '*Military Affairs:* the Chairman hires any Commander. With no Commanders, any officer. With no officers, anyone in the Officers-in-Training box.',
+            { only: { gg: false }, text: '*Presidents:* the Director of Trade hires any writer or Governor of that Presidency.' },
+            { only: { gg: true }, text: '*Presidents:* the Governor General hires any writer of that Presidency.' },
+            { only: { gg: false }, text: '*Governors:* the President of that Presidency hires any writer or officer in the region.' },
+            { only: { china: true }, text: '*Superintendent of Trade in China:* the Chairman hires any writer.' }
+          ],
+          notes: ['A Commander is neither an officeholder nor an officer.']
+        })
+      ]
+    },
+
+    chairman: {
+      holder: null,
+      intro: 'First office on the ribbon. The Chairman also keeps the phase moving, calling on each office in its turn.',
+      nodes: [
+        table('Company Operation', {
+          list: [
+            'Offices act in order along the red ribbon, left to right, starting with the Chairman.',
+            'A vacant office is skipped.',
+            'No dead actions: nobody may take an action that could have no effect, or no chance of success.'
+          ]
+        }),
+        table('Success checks', {
+          text: 'Most actions in India need a check.',
+          steps: [
+            'Decide what to spend or exhaust, and gather that many dice.',
+            'Take away dice for any penalty.',
+            'Roll. The lowest die decides.'
+          ],
+          list: [
+            '{1-2} Success.',
+            '{3-4} Failure. The check may be tried again if the resources are there.',
+            "{5-6} Catastrophic failure. The officeholder goes back to its family's supply, the office falls vacant, and it takes no more actions."
+          ],
+          notes: ["Money spent on a check comes from the office's treasury and goes to the bank."]
+        }),
+        table('Seek debt', {
+          list: [
+            'The Chairman may advance Company Debt up to three times.',
+            'Each advance adds £5 to the Company Balance.',
+            'Each advance beyond the third needs the consent of players holding a majority of Company shares. The Chairman counts as a share.',
+            'Debt cannot go past the end of its track.'
+          ]
+        }),
+        table('Allocate the Company Balance', {
+          list: [
+            "The Chairman must hand out the whole Balance among the other offices' treasuries.",
+            'Debt may be raised while allocating, within the same limits.'
+          ]
+        })
+      ]
+    },
+
+    trade: {
+      nodes: [
+        office('trade', 'Director of Trade', [
+          table('Special Envoy', {
+            text: 'The Director may send a Special Envoy as often as it likes. Each is a check.',
+            list: [
+              "Buy dice at £1 each from the office's treasury.",
+              'There is no penalty.'
+            ]
+          }),
+          check('m-envoy', 'How did the Special Envoy check come out?', [
+            ask('m-envoy-pick', 'What does the envoy open?', [
+              opt('order', 'A closed order', [
+                table('An order opens', { text: 'Open one closed order in any region the Company does not control.' })
+              ]),
+              opt('china', 'Trade with China', [
+                table('Trade with China opens', { steps: CHINA_OPENS }),
+                setting('china')
+              ])
+            ], { lead: 'The Director chooses: one closed order in a region the Company does not control, or trade with China if it is not open yet.' })
+          ], [
+            table('The envoy fails', { text: 'The Director may try again if the treasury can pay for another check.' })
+          ], [
+            dismissed('Director of Trade', ['It makes no transfers.'])
+          ], { lead: 'Choose again for each Special Envoy. The lowest die rolled decides.' }),
+          table('Two transfers', {
+            list: [
+              'Then the Director may make up to two transfers.',
+              'Each moves one writer or one ship from a Presidency or sea zone to any other.',
+              { only: { china: true }, text: 'Ships may be sent to China as though it were a sea zone.' }
+            ]
+          })
+        ])
+      ]
+    },
+
+    'governor-general': {
+      nodes: [
+        office('gg', 'Governor General', [
+          table('Collect from the regions', { text: 'First add £3 to the Company Balance for each Company-controlled region.' }),
+          table('Govern', {
+            text: 'The Governor General may then try to Govern as often as it likes. Each is a check.',
+            list: [
+              "Buy dice at £1 each from the office's treasury.",
+              'There is no penalty.',
+              'Each 6 rolled puts one unrest in every Company-controlled region, whatever the result.'
+            ]
+          }),
+          check('m-govern', 'How did the Govern check come out?', [
+            table('A successful Govern', {
+              steps: [
+                'The Governor General takes £1 from the bank for each Company-controlled region.',
+                'Then it makes one choice below for each Company-controlled region. It must choose every time.'
+              ],
+              list: [
+                '*Shipbuilding:* place a Company ship in any sea zone, China included.',
+                '*Commission Regiment:* place a regiment from the supply in any Army.',
+                "*Tax:* add £2 to the Company Balance, or put £2 in any Company treasury but its own. Then place one unrest in a Company-controlled region, a different region for each Tax this turn."
+              ],
+              notes: ['The Governor General governs successfully once a turn at most.']
+            })
+          ], [
+            table('A failed Govern', {
+              list: [
+                'Place one unrest in every Company-controlled region.',
+                'The Governor General may try again if the treasury can pay for another check.'
+              ]
+            })
+          ], [
+            table('A failed Govern', { text: 'Place one unrest in every Company-controlled region.' }),
+            dismissed('Governor General')
+          ])
+        ])
+      ]
+    },
+
+    shipping: {
+      nodes: [
+        office('shipping', 'Manager of Shipping', [
+          table('Fit, buy and lease', {
+            text: 'The Manager must go on spending until £2 or less is left in the treasury. Each ship goes into a sea zone of its choice.',
+            list: [
+              "*Fit a ship:* £3 for a ship from a shipyard. The owner's consent is not needed.",
+              '*Buy a Company ship:* £5 for a Company ship from the supply. Only when no ships are left on shipyards.',
+              '*Lease an extra ship:* £2 for an extra ship from the supply. It goes back at the Refresh.'
+            ],
+            notes: [{ only: { china: true }, text: 'Ships may be placed in China as though it were a sea zone.' }]
+          })
+        ])
+      ]
+    },
+
+    military: {
+      nodes: [
+        office('military', 'Military Affairs', [
+          table('Two Army transfers', {
+            list: [
+              'Military Affairs may make up to two transfers.',
+              'Each moves one officer or one regiment from an Army to any other.',
+              'A piece that moves stays in the top half of the Army box.'
+            ]
+          }),
+          table('Assign the Officers-in-Training', {
+            text: 'Every piece in the Officers-in-Training box must be assigned to one of the three Armies, in the top half of its box.'
+          }),
+          table('Appoint Commanders', {
+            text: 'For each Army, a new Commander is appointed if the slot is empty, or if another player now has more pieces in that Army than the Commander\'s player.',
+            steps: [
+              'Choose a player from among those with the most pieces in that Army.',
+              "Move one of that player's officers to the Commander slot.",
+              'A Commander who is replaced goes back to the top half of the Army box as an officer.'
+            ],
+            notes: ['This is not hiring, so the Nepotism rule does not apply.']
+          })
+        ])
+      ]
+    },
+
+    bombay: presidencyMulti('bombay', 'Bombay'),
+    madras: presidencyMulti('madras', 'Madras'),
+    bengal: presidencyMulti('bengal', 'Bengal'),
+
+    china: {
+      nodes: [
+        office('china', 'Superintendent of Trade in China', [
+          table('Trade in China', {
+            list: [
+              'The Superintendent may try once, with one die for each ship in China.',
+              'It cannot try at all unless a Company-controlled region has an export icon.'
+            ]
+          }),
+          check('m-china', 'How did the check come out?', [
+            table('The trade succeeds', {
+              list: [
+                'Add £4 to the Company Balance for each export icon in Company-controlled regions.',
+                'The Superintendent takes £1 from the bank for each of those icons.'
+              ]
+            })
+          ], [
+            table('The trade fails', { text: 'There is no second attempt this turn.' })
+          ], [
+            dismissed('Superintendent')
+          ])
+        ])
+      ]
+    },
+
+    bonuses: {
+      intro: 'Every player collects.',
+      nodes: [
+        table('Collect bonuses', {
+          text: 'Each player takes £1 from the bank for each of these they own.',
+          list: [
+            'Each shipyard whose ship has been fitted.',
+            'Each workshop.'
+          ],
+          notes: [{ only: { dereg: true }, text: 'A workshop invested in a firm pays nothing.' }]
+        })
+      ]
+    },
+
+    revenue: {
+      nodes: [
+        table('Firms settle first', {
+          only: { dereg: true },
+          text: 'Before the Company pays anything, each firm pays its expenses and then any dividends.',
+          list: [
+            'Firms that traded go first, in initiative order. Then the rest.',
+            "Ties go to the manager with the most window icons, then clockwise from the Prime Minister."
+          ]
+        }),
+        table('Firm expenses', {
+          only: { dereg: true },
+          text: "Paid from the firm's London treasury, its India treasury, or both.",
+          list: [
+            "£1 for each ship on the firm's charter.",
+            "£1 for each share in the firm, or the firm's value in pounds if that is more."
+          ]
+        }),
+        yesNo('m-firm-pay', 'Can every firm pay its expenses?', [], [
+          table('A firm that cannot pay', {
+            text: 'It is dissolved, unless one of these saves it.',
+            list: [
+              '*Emergency investment:* any player may invest in it as in the Firms phase. Once the expenses are paid, whatever cash is left is lost, and the firm loses one space of value for each such investment.',
+              "*Emergency merger:* it may merge with one other firm, which first pays its own expenses and then what this firm still owes."
+            ]
+          }),
+          table('Dissolving a firm', {
+            steps: [
+              "Move each of its shares to Debtor's Prison. Each piece there costs its owner 1 victory point.",
+              'Return its ships to their shipyards.',
+              'The manager flips the charter back to its family side.'
+            ],
+            notes: ['Workshops invested in the firm stay on their invested side for the rest of the game.']
+          })
+        ], { only: { dereg: true } }),
+        table('Firm dividends', {
+          only: { dereg: true },
+          text: "The manager may pay any number of dividends, from the India treasury only.",
+          steps: [
+            'Each dividend pays £1 for each share to its owner, and £1 to the manager.',
+            'A shareholder may pass up payment on any of their shares, if the manager consents.',
+            "Record the total paid with the firm's dividend cube on the Company Balance track.",
+            'Move what is left in the India treasury to the London treasury.'
+          ],
+          notes: ['A firm that chose Hobnob pays no dividend and leaves its dividend cube where it is.']
+        }),
+        table('Company expenses', {
+          text: 'Lower the Company Balance by £1 for each of these.',
+          list: [
+            'Each Company Debt.',
+            'Each regiment in an Army.',
+            'Each officer in an Army, Commanders excepted.',
+            'Each ship in the three sea zones.'
+          ]
+        }),
+        yesNo('loans', 'Can the Company pay its expenses in full?', [], [
+          table('Emergency loans', {
+            steps: [
+              'Take emergency loans until the expenses are paid. Each adds £5 to the Balance and one Company Debt.',
+              'Set the Company Balance to zero.'
+            ],
+            list: [
+              'One or two loans: Standing drops one space.',
+              'Three or more loans: Standing drops two spaces.'
+            ],
+            notes: [
+              'With Debt already at the end of its track, the loans are still taken, but the marker does not move.',
+              'Debt added by these loans costs nothing more this turn.'
+            ]
+          })
+        ]),
+        branch('expect', 'Is the Company Balance below the Expectations value under the Standing marker?', [
+          opt('yes', 'Yes, below', [
+            table('Expectations missed', { text: 'Lower Company Standing one space.' })
+          ]),
+          opt('no', 'No', [
+            table('Expectations met', { text: 'Company Standing stays where it is.' })
+          ])
+        ], { turn: true }),
+        table('Dividends', {
+          text: 'The Chairman may pay any number of dividends.',
+          list: [
+            'Each dividend costs the Company Balance £1 for every Company share.',
+            'Each player takes £1 from the bank for each of their shares. The Chairman counts as a share.',
+            'If more was paid in dividends this turn than the Expectations value, raise Standing one space.'
+          ]
+        }),
+        table('If Standing reaches the leftmost space', {
+          text: 'The Company has failed. The game ends at once: go to Final Scoring.',
+          link: { to: 'scoring', label: 'Final Scoring' }
+        })
+      ]
+    },
+
+    events: {},
+
+    parliament: {
+      intro: 'The Prime Minister chooses a law and a policy, and then everyone votes.',
+      nodes: [
+        table('Choose the law', {
+          steps: [
+            'The Prime Minister reveals law cards one at a time, up to three, and selects one. The others are discarded.',
+            'A dilemma ends the drawing at once and must be selected.'
+          ],
+          notes: ['The table may talk over each law before the next is drawn.']
+        }),
+        table('Choose the policy', {
+          steps: [
+            'The Prime Minister turns the arm of the dial clockwise or the other way.',
+            'It stops at the first space that matches the icon at the foot of the law.'
+          ],
+          list: [
+            '*Tax:* each player pays £1 for each of the target they own. One they cannot pay for goes back to its supply, the Chairman included.',
+            '*Window tax,* where the space shows a window: each player also pays £1 for each window icon on their enterprises and on the prizes their family members hold, or returns the piece.',
+            '*Bonus:* each player takes £1 from the bank for each of the target they own.',
+            "*Power:* swap the target's Power marker with the next one above it. If it is already highest, swap any two of the others."
+          ],
+          notes: ['A policy takes effect only if the law passes. If it fails, the new Prime Minister moves it first.']
+        }),
+        table('Open the debate', {
+          list: [
+            'The Prime Minister reads the law aloud.',
+            'Mark its starting support, printed at the bottom right of the card, on the Votes track.',
+            'Allow some time for debate.'
+          ]
+        }),
+        table('Vote', {
+          steps: [
+            'Starting with the Prime Minister and going clockwise, each player may vote.',
+            'After each round the Prime Minister either calls another or stops and resolves the vote.',
+            'A round in which nobody voted ends the voting.'
+          ],
+          list: [
+            'Each £1 spent from the family treasury is one vote.',
+            'Each card in your play area is worth its vote icons. Turn the card to show it has been used.',
+            'Every vote moves the Votes marker one space, for or against. There is no limit.'
+          ]
+        }),
+        table('The Opposition', {
+          list: [
+            'A player who votes against the law joins the Opposition, and cannot vote for it afterwards.',
+            'A player who voted for it may still turn against it later.',
+            'Whoever has cast the most votes against is the Opposition Leader. In a tie the marker stays where it is.',
+            'With their consent, votes may be cast on behalf of a player who is in the Opposition or commits to join it. They count towards that player\'s total.',
+            "The Prime Minister cannot vote against the law, nor consent to their enterprises doing so, unless their promise to vote with their enterprises is called in."
+          ]
+        }),
+        branch('law-result', 'How did the vote go?', [
+          opt('pass', 'The law passed', [
+            table('The law passes', {
+              steps: [
+                'Put the law beside the board with the other passed laws.',
+                'The Prime Minister takes a passed-law token.',
+                'Resolve the selected policy.',
+                'Then resolve the law.'
+              ]
+            }),
+            branch('m-law', 'Does the law change the offices of the Company?', [
+              opt('none', 'No'),
+              opt('governor-general', 'Governor General', [
+                table('A Governor General is appointed', {
+                  steps: [
+                    'Every Governor becomes a pensioner.',
+                    'Remove the Governor overlays from the map, and any half-built Company ships.',
+                    'The holder of the Director of Trade card swaps it for the Governor General card, with any fatigue on it.',
+                    'Put the Governor General overlay on the ribbon.',
+                    'The Governor cards and the Director of Trade card go back in the box.'
+                  ],
+                  notes: ['From now on no Governors are created. The Governor General hires the Presidents and acts where the Director of Trade did.']
+                }),
+                setting('gg')
+              ]),
+              opt('envoy-to-china', 'Envoy to China', [
+                table('Trade with China opens', { steps: CHINA_OPENS }),
+                setting('china')
+              ])
+            ], { turn: true, lead: 'Two laws change which offices act each turn.', only: { scenario: ['1710', 'long', '1758'] } })
+          ]),
+          opt('fail', 'The law failed', [
+            table('The law fails', {
+              steps: [
+                'Discard the law. If it is a dilemma, resolve what it says happens if it fails.',
+                'The Opposition Leader hands back the marker and takes the Prime Minister dial.',
+                'The new Prime Minister moves the policy to either adjacent space and resolves it.'
+              ]
+            })
+          ])
+        ], { turn: true, lead: 'At -1 support or less the law fails. Otherwise it passes.' }),
+        table('After the vote', {
+          list: [
+            'Turn the cards used for votes back upright.',
+            'If the law makes the Company fail, finish resolving the vote and go to Final Scoring.'
+          ]
+        })
+      ]
+    },
+
+    upkeep: {
+      nodes: [
+        table('Upkeep', {
+          list: [
+            'Each player pays the upkeep printed on every prize one of their family members stands on. Each is paid for separately.',
+            "A family member that cannot be paid for returns to its supply, and its owner loses that prize's victory points.",
+            'Money can change hands at any time, so another player may lend what is missing.'
+          ]
+        }),
+        lastTurn()
+      ]
+    },
+
+    scoring: {
+      nodes: [
+        table('After the game ends', {
+          text: 'Nobody may negotiate, call in a promise or play a blackmail card, unless a card says otherwise.'
+        }),
+        table('Firms score first', {
+          only: { dereg: true },
+          steps: [
+            "For each firm share a player owns, they score or lose the victory points shown by that firm's value. Round any fraction down once the total is added up.",
+            "Each family piece in Debtor's Prison lowers its owner's score by 1.",
+            'Then each shareholder may take one special retirement, whether or not the Company survived.'
+          ]
+        }),
+        table('Count power', {
+          text: "Add up each player's power.",
+          list: [
+            'Each enterprise and each Company share: the power shown beside its token on the Power track. The bottom two spaces are worth nothing.',
+            'Each passed-law token: 1 power.',
+            'The Prime Minister: 2 power.',
+            'Each trophy: 1 power.',
+            'Blackmail cards and the spouse that give power count too, and blackmail counts faceup or facedown.'
+          ]
+        }),
+        powerAward(),
+        branch('fate', 'Did the Company survive?', [
+          opt('yes', 'It survived', [
+            table('The Court', {
+              list: [
+                'Each Company share scores the victory points shown on the Court.',
+                'Workshops score *no* victory points here. They score only when the Company fails.'
+              ]
+            }),
+            table('Final Retirement', {
+              steps: [
+                'Everyone rolls for attrition.',
+                'Every player retires any pensioners they have.'
+              ],
+              notes: ['No prestige cards are gained.']
+            })
+          ]),
+          opt('no', 'It failed', [
+            table('The Court and workshops', {
+              list: [
+                "Each Company share lowers its owner's score by the victory points shown on the Court.",
+                'Each workshop scores 1 victory point.'
+              ]
+            }),
+            table('Consequence of failure', { text: 'Draw one Company failure card and resolve it. There is no Final Retirement.' })
+          ])
+        ]),
+        table('The winner', {
+          list: [
+            'The player with the most victory points wins. A score may be below zero.',
+            'Ties go to the most window icons, then clockwise from the Prime Minister.'
+          ]
+        })
+      ]
+    }
+  };
 
   var STOPS = [
     // ------------------------------------------------------------ Before play
@@ -917,9 +2055,9 @@
         caption: '*The Crown;* or, an Automaton of the First Quality.'
       },
       notice: [
-        'An unofficial player aid for [John Company (second edition)](https://wehrlegig.com/products/john-company-second-edition), designed by Cole Wehrle and published by Wehrlegig Games. The Crown was designed by Richard Wilkins.',
-        'Everything here is paraphrased from the Crown Handbook and the Rules of Play. The game is licensed under [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).',
-        'This page was made by Andy Moore. Send feedback through [andymoore.dev](https://andymoore.dev).'
+        CREDIT.game + ' The Crown was designed by Richard Wilkins.',
+        'Everything here is paraphrased from the Crown Handbook and the Rules of Play. ' + CREDIT.licence,
+        CREDIT.page
       ],
       nodes: [
         setting('players'),
@@ -941,29 +2079,7 @@
               'It uses up one colour before it starts on the other.'
             ])
         }),
-        table('Lay out the scenario', {
-          list: scen({
-            '1710': [
-              'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
-              'Passed at the start: Royal Protection.'
-            ],
-            long: [
-              'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
-              'Passed at the start: Royal Protection.',
-              "If the vote to deregulate passes later, switch Deregulation to In effect, here or on the vote's own stop."
-            ],
-            '1758': [
-              'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
-              'Passed at the start: Calico Acts.',
-              "If the vote to deregulate passes later, switch Deregulation to In effect, here or on the vote's own stop."
-            ],
-            '1813': [
-              'Follow the scenario card for Standing, Debt, treasuries, regiments, Company ships and the map.',
-              'Passed at the start: Military Oversight, Calico Acts and Deregulation.',
-              'The Governor General law goes back in the box.'
-            ]
-          })
-        }),
+        scenarioLayout(),
         table('Share out the promise cubes', {
           list: [
             mode(
@@ -1065,32 +2181,7 @@
             ];
           })
         }),
-        branch('dereg-vote', 'How did the vote go?', [
-          opt('none', 'No vote', [
-            table('No vote this turn', { text: 'Move on to the London Season.' })
-          ]),
-          opt('pass', 'It passed', [
-            table('Deregulation passes', {
-              steps: [
-                'Lower Company Debt one space for every two Debt.',
-                'Move Standing to the space marked S.',
-                'The Prime Minister takes a passed-law token.',
-                'Deregulation is now in effect: switch it on below.'
-              ]
-            }),
-            setting('dereg')
-          ]),
-          opt('fail', 'It failed', [
-            table('Deregulation fails', {
-              list: [
-                'Place or flip the Company share victory point token in the Court.',
-                'Shares can never be worth more than 3 either way.',
-                'The Prime Minister stays in power.',
-                'The law is kept for a later vote.'
-              ]
-            })
-          ])
-        ], { turn: true })
+        deregVote()
       ]
     },
     {
@@ -1238,12 +2329,7 @@
           lawTaken: "This is the law's extra action. The Crown still takes its own action from the list.",
           lawLast: "This is the law's extra action. The Crown attempts it now, and skips it only if it cannot do it or cannot pay."
         }),
-        table('New Company shares', {
-          steps: [
-            'For each Company Debt, move the rightmost family member on the Stock Exchange into the Court and lower Debt by one.',
-            'When the Debt is gone, slide the remaining pieces as far right as they will go.'
-          ]
-        })
+        newShares()
       ]
     },
     {
@@ -1911,7 +2997,11 @@
             '{3-4} The ship is fatigued. A ship that was already fatigued sinks.',
             '{5-6} The ship sinks and returns to its shipyard.'
           ],
-          notes: ['The face with three storms strikes every sea zone. A ship that sinks goes back unfatigued.']
+          notes: [
+            'The face with three storms strikes every sea zone. A ship that sinks goes back unfatigued.',
+            { only: { dereg: true }, text: "A firm's ships count as being in the sea zone of its strategy. A firm that chose Hobnob is spared." },
+            { only: { china: true }, text: 'Ships in China count as being in the eastern sea zone.' }
+          ]
         }),
         table('Flip the event tiles', {
           list: [
@@ -2039,25 +3129,7 @@
           text: 'Check each Crown Presidency before the writers go back.',
           favors: [fav(1, 'You have one or more writers in a Crown Presidency, and none of them is coming back from an order in that Presidency.')]
         }),
-        branch('last-turn', 'Was this the final turn of the game?', [
-          opt('no', 'No', [
-            table('Refresh', {
-              list: [
-                'Return writers to their Presidencies.',
-                'Return filled-order tokens and Presidency dividers to the supply.',
-                'Return extra ships to the supply.',
-                'Exhausted officers and regiments become active. Active local alliances are exhausted.',
-                'Advance the turn marker.'
-              ]
-            })
-          ]),
-          opt('yes', 'Yes', [
-            table('The game is over', {
-              text: 'Skip the Refresh and go to Final Scoring.',
-              link: { to: 'scoring', label: 'Final Scoring' }
-            })
-          ])
-        ], { turn: true })
+        lastTurn()
       ]
     },
 
@@ -2215,6 +3287,13 @@
       ]
     }
   ];
+
+  // Lay each stop's three-or-more pages over it.
+  Object.keys(MULTI).forEach(function (id) {
+    var stop = STOPS.filter(function (x) { return x.id === id; })[0];
+    if (!stop) throw new Error('No such stop for three or more players: ' + id);
+    stop.multi = MULTI[id];
+  });
 
   // ---------------------------------------------------------------- The Crown's voting plan
   // for: climates in which it votes for (it votes against in the rest)

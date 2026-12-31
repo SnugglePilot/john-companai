@@ -74,12 +74,19 @@
   // Rules that depend on the kind of game are written as { byPlayers: { two, solo } } or
   // { bySetting: key, cases: {...} }. specialize() picks one side everywhere, so the rest of the
   // engine never sees the difference.
-  function playersOf(settings) { return settings && settings.players === 'solo' ? 'solo' : 'two'; }
+  function playersOf(settings) {
+    var p = settings && settings.players;
+    return p === 'solo' || p === 'multi' ? p : 'two';
+  }
+  // The Crown plays only where there are one or two humans. With three or more it is not in the game,
+  // and a stop shows the nodes written for that game (its `multi`) or, having none, is left out.
+  function crownPlays(settings) { return playersOf(settings) !== 'multi'; }
   // The facts a rule may turn on: scenario, and whether Deregulation, the Governor General and China are in play.
   function facts(settings) {
     settings = settings || {};
     return {
       players: playersOf(settings),
+      crown: crownPlays(settings),
       scenario: R.SETTINGS.scenario.options.some(function (o) { return o[0] === settings.scenario; }) ? settings.scenario : R.SETTINGS.scenario.def,
       dereg: settings.dereg === 'on',
       gg: !!settings.gg,
@@ -98,22 +105,39 @@
     return v;
   }
   var SPECIAL = {};
+  function without(o, key) {
+    var out = {};
+    Object.keys(o).forEach(function (k) { if (k !== key) out[k] = o[k]; });
+    return out;
+  }
   function rulesFor(settings) {
     var f = facts(settings), key = [f.players, f.scenario, f.dereg, f.gg, f.china].join('|');
-    if (!SPECIAL[key]) SPECIAL[key] = { stops: specialize(R.STOPS, f), ties: specialize(R.TIES, f), settings: specialize(R.SETTINGS, f) };
+    if (!SPECIAL[key]) {
+      var source = f.crown ? R.STOPS.map(function (s) { return without(s, 'multi'); })
+        : R.STOPS.filter(function (s) { return !!s.multi; }).map(function (s) { return Object.assign(without(s, 'multi'), s.multi); });
+      SPECIAL[key] = { stops: specialize(source, f), ties: specialize(R.TIES, f), settings: specialize(R.SETTINGS, f) };
+    }
     return SPECIAL[key];
   }
 
   // Whether the table settings allow something.
   function shown(only, s) {
     if (!only) return true;
-    if (only.players && only.players !== playersOf(s)) return false;
+    if (only.players && [].concat(only.players).indexOf(playersOf(s)) < 0) return false;
+    if ('crown' in only && crownPlays(s) !== only.crown) return false;
     if ('dereg' in only && (s.dereg === 'on') !== only.dereg) return false;
     if ('deregPossible' in only && (s.dereg === 'possible') !== only.deregPossible) return false;
     if ('gg' in only && !!s.gg !== only.gg) return false;
     if ('china' in only && !!s.china !== only.china) return false;
     if (only.difficulty && only.difficulty.indexOf(s.difficulty) < 0) return false;
+    if (only.scenario && only.scenario.indexOf(facts(s).scenario) < 0) return false;
     return true;
+  }
+  // The answer given to a question. An office left in the Crown's hands by an earlier game counts as
+  // unanswered where the Crown does not play.
+  function given(ctx, id) {
+    var a = ctx.choices[id];
+    return a === 'crown' && !crownPlays(ctx.settings) ? undefined : a;
   }
   // The same, and the climate and the answers given so far.
   function visible(only, ctx) {
@@ -122,14 +146,14 @@
     if (only.climate && only.climate.indexOf(ctx.climate) < 0) return false;
     if (only.ans) {
       for (var k in only.ans) {
-        if (Object.prototype.hasOwnProperty.call(only.ans, k) && only.ans[k].indexOf(ctx.choices[k]) < 0) return false;
+        if (Object.prototype.hasOwnProperty.call(only.ans, k) && only.ans[k].indexOf(given(ctx, k)) < 0) return false;
       }
     }
     // held: { by: ['crown'], of: ['pres-bombay'] }: one of these offices must be in such hands.
     // An office nobody has answered for yet may be, so it rules nothing out.
     if (only.held) {
       var could = only.held.of.some(function (id) {
-        var a = ctx.choices[id];
+        var a = given(ctx, id);
         return a === undefined || a === null || a === '' || only.held.by.indexOf(a) >= 0;
       });
       if (!could) return false;
@@ -189,7 +213,9 @@
     META = {};
     var plans = [];
     function add(id, options, turn, stopId) {
-      var m = META[id] || (META[id] = { options: options.slice(), turn: false, clears: [], stops: [] });
+      var m = META[id] || (META[id] = { options: [], turn: false, clears: [], stops: [] });
+      // The same question may be asked with fewer answers where the Crown does not play.
+      options.forEach(function (o) { if (m.options.indexOf(o) < 0) m.options.push(o); });
       if (turn) m.turn = true;
       if (m.stops.indexOf(stopId) < 0) m.stops.push(stopId);
       return m;
@@ -226,7 +252,7 @@
             add('law-answer', ['yes', 'no'], true, st.id);
           }
         });
-      })(st.nodes);
+      })(st.nodes.concat(st.multi && st.multi.nodes ? st.multi.nodes : []));
     });
     plans.forEach(function (p) {
       if (p.law && META[p.law]) META[p.law].clears = META[p.law].clears.concat(p.ids);
@@ -249,6 +275,7 @@
 
   function stopItem(s, ctx) {
     var held = s.holder ? (ctx.choices[s.holder] || null) : null;
+    if (!crownPlays(ctx.settings) && held !== 'vacant') held = null;
     return {
       id: s.id, title: s.title, short: s.short || s.title, numeral: s.numeral || '', mark: s.mark || '',
       group: s.group, holder: held
@@ -383,8 +410,10 @@
       notes: items(n.notes, ctx),
       silent: n.silent || '',
       link: n.link ? { to: n.link.to, label: n.link.label } : null,
-      favors: (n.favors || []).map(function (f) { return favorView(f, ctx); }).filter(Boolean)
+      // Favors are bought from the Crown with its promise cubes, and its tie-breaks are its own.
+      favors: crownPlays(ctx.settings) ? (n.favors || []).map(function (f) { return favorView(f, ctx); }).filter(Boolean) : []
     };
+    if (!crownPlays(ctx.settings)) v.ties = [];
     // One thing to do is a sentence, not a list.
     if (!v.text && v.steps.length + v.list.length === 1 && !(v.steps[0] || v.list[0]).diff) {
       v.text = (v.steps[0] || v.list[0]).text;
@@ -405,6 +434,7 @@
   function settingView(n, ctx, nid) {
     var def = rulesFor(ctx.settings).settings[n.key], value = ctx.settings[n.key], allow = allowed(n.key, ctx.settings);
     if (allow && allow.length < 2) return null;
+    if (def.crown && !crownPlays(ctx.settings)) return null;
     return {
       kind: 'setting', nid: nid, key: n.key, label: def.label, type: def.type,
       lead: n.lead || def.lead || '', help: def.help || '', value: value,
@@ -488,12 +518,15 @@
       if (!visible(n.only, ctx)) return;
       var nid = prefix + '.' + i;
       if (n.t === 'step') {
+        if (n.who === 'crown' && !crownPlays(ctx.settings)) return;
         var s = stepView(n, ctx, nid);
         s.num = ++counter.n;
         out.push(s);
       } else if (n.t === 'branch') {
         var chosen = ctx.choices[n.id];
         if (!n.options.some(function (o) { return o.id === chosen; })) chosen = null;
+        // A question may come answered: an office is taken to be filled until it is said to be vacant.
+        if (!chosen && n.def && n.options.some(function (o) { return o.id === n.def; })) chosen = n.def;
         var b = {
           kind: 'branch', nid: nid, id: n.id, q: n.q, lead: n.lead || '', hint: n.hint || '', echo: !!n.echo, turn: !!n.turn,
           // Asked already, further up this page: it is not asked again here, and only its steps are shown.
@@ -544,6 +577,7 @@
       notice: (s.notice || []).slice(),
       figure: s.figure || null,
       climate: ctx.climate, climateName: climateName(ctx.climate),
+      crown: crownPlays(ctx.settings),
       position: seq.indexOf(id), count: seq.length,
       prev: nb.prev, next: nb.next,
       nodes: walk(s.nodes, ctx, id, { n: 0 })
@@ -688,7 +722,7 @@
 
   function toText(v) {
     var out = [];
-    out.push(v.title.toUpperCase() + '   [' + v.eyebrow + ' | climate: ' + v.climateName + ']');
+    out.push(v.title.toUpperCase() + '   [' + v.eyebrow + (v.crown === false ? '' : ' | climate: ' + v.climateName) + ']');
     if (v.intro) out.push(plain(v.intro));
     (v.notice || []).forEach(function (s) { out.push('  (' + plain(s) + ')'); });
     function favLine(f, pad) {
@@ -702,7 +736,8 @@
         if (n.kind === 'step') {
           var who = n.who === 'crown' ? 'CROWN' : n.who === 'you' ? 'YOU' : 'TABLE';
           out.push('');
-          out.push(pad + n.num + '. ' + tag(n.diff) + who + ': ' + n.title);
+          // Without the Crown there is nobody to tell the steps apart by.
+          out.push(pad + n.num + '. ' + tag(n.diff) + (v.crown === false ? '' : who + ': ') + n.title);
           if (n.text) out.push(pad + '   ' + plain(n.text));
           n.steps.forEach(function (s, i) { out.push(pad + '   ' + (i + 1) + ') ' + tag(s.diff) + plain(s.text)); });
           n.list.forEach(function (s) { out.push(pad + '   - ' + tag(s.diff) + plain(s.text)); });
@@ -789,6 +824,8 @@
     ribbon: ribbon,
     neighbours: neighbours,
     view: view,
+    crownPlays: crownPlays,
+    playersOf: playersOf,
     everyPath: everyPath,
     climateShift: climateShift,
     findLaw: findLaw,

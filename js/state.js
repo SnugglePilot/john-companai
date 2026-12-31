@@ -180,6 +180,7 @@
     var ctx = { climate: s.climate, settings: s.settings, choices: s.choices, shift: s.shift };
     return {
       climate: s.climate,
+      crown: E.crownPlays(s.settings),
       sequence: E.sequence(s.settings),
       ribbon: E.ribbon(ctx),
       view: E.view(s.stop, ctx),

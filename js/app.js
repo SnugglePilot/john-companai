@@ -37,8 +37,10 @@
     var active = document.activeElement;
     var fid = active && active.getAttribute ? active.getAttribute('data-fid') : null;
 
-    root.setAttribute('data-climate', state.climate);
-    elClimate.innerHTML = V.climateBarHTML(state.climate);
+    // Without the Crown there is no climate: the bar goes and the page keeps its own red.
+    if (m.crown) root.setAttribute('data-climate', state.climate); else root.removeAttribute('data-climate');
+    root.setAttribute('data-crown', m.crown ? 'on' : 'off');
+    elClimate.innerHTML = m.crown ? V.climateBarHTML(state.climate) : '';
     elRibbon.innerHTML = V.ribbonHTML(m.ribbon, m.view.id, m.sequence) + V.panelHTML({ confirmReset: ui.confirmReset });
     elMain.innerHTML = V.stopHTML(m.view, m.tools);
 
