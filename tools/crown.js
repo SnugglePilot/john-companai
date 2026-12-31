@@ -6,7 +6,9 @@
  *   node tools/crown.js show <stop> [options]      what happens at one stop
  *   node tools/crown.js turn [options]             every stop of the turn, in order
  *   node tools/crown.js questions                  every question the guide asks, and its answers
- *   node tools/crown.js shift <standing> <successes> [--climate lion]
+ *   node tools/crown.js paths <stop> [options]     every way the questions on one page can be answered
+ *                                                  (--answer pins one; --text prints each page in full)
+ *   node tools/crown.js shift <standing> [successes] [--climate lion]
  *   node tools/crown.js vote "<law name>" [--climate lion] [--yes | --no]
  *
  * Options
@@ -56,6 +58,7 @@ while (args.length) {
   else if (a === '--difficulty') o.settings.difficulty = args.shift();
   else if (a === '--solo') o.settings.players = 'solo';
   else if (a === '--scenario') o.settings.scenario = args.shift();
+  else if (a === '--text') o.text = true;
   else if (a === '--gg') o.settings.gg = true;
   else if (a === '--china') o.settings.china = true;
   else if (a === '--json') o.json = true;
@@ -83,6 +86,16 @@ if (cmd === 'stops') {
   if (!pos[0]) fail('Which stop? Try: node tools/crown.js stops');
   if (!R.STOPS.some(function (s) { return s.id === pos[0]; })) fail('Unknown stop "' + pos[0] + '". Try: node tools/crown.js stops');
   show(pos[0]);
+} else if (cmd === 'paths') {
+  if (!pos[0]) fail('Which stop? Try: node tools/crown.js stops');
+  if (!R.STOPS.some(function (s) { return s.id === pos[0]; })) fail('Unknown stop "' + pos[0] + '". Try: node tools/crown.js stops');
+  var pinned = Object.keys(ctx.choices || {}), found = [];
+  var total = E.everyPath(pos[0], ctx, function (v, ch) {
+    var line = Object.keys(ch).filter(function (k) { return pinned.indexOf(k) < 0; }).map(function (k) { return k + '=' + ch[k]; }).join(' ');
+    found.push(o.text ? '--- ' + (line || '(nothing to ask)') + '\n' + E.toText(v) + '\n' : line || '(nothing to ask)');
+  });
+  if (o.json) console.log(JSON.stringify({ stop: pos[0], paths: total }));
+  else { found.forEach(function (l) { console.log(l); }); console.log(total + (total === 1 ? ' path' : ' paths') + ' through ' + pos[0]); }
 } else if (cmd === 'questions') {
   var meta = E.branchMeta();
   if (o.json) console.log(JSON.stringify(meta, null, 2));
@@ -95,8 +108,16 @@ if (cmd === 'stops') {
     show(id);
   });
 } else if (cmd === 'shift') {
-  if (pos.length < 2) fail('Usage: shift <standing 0-7> <successes 0-6> [--climate lion]');
+  if (pos.length < 1) fail('Usage: shift <standing 0-7> [successes 0-6] [--climate lion]');
+  var fx = E.shiftFixed(ctx.climate, Number(pos[0]));
+  var settled = fx ? 'At Standing ' + fx.standing + ' a ' + E.climateName(fx.start) + ' climate ' + (fx.changed ? 'becomes ' : 'stays at ') + E.climateName(fx.end) + ' whatever is rolled: no roll is needed.' : '';
+  if (pos.length < 2) {
+    if (!fx) fail('At Standing ' + pos[0] + ' a ' + E.climateName(ctx.climate) + ' climate depends on the roll: give the successes too.');
+    console.log(o.json ? JSON.stringify(fx, null, 2) : settled);
+    process.exit(0);
+  }
   var r = E.climateShift(ctx.climate, Number(pos[0]), Number(pos[1]));
+  r.fixed = !!fx;
   if (o.json) { console.log(JSON.stringify(r, null, 2)); }
   else {
     console.log('Climate ' + E.climateName(r.start) + ', Standing ' + r.standing + ', ' + r.successes + ' successes, ' + r.failures + ' failures');
@@ -104,6 +125,7 @@ if (cmd === 'stops') {
       console.log('  ' + (m.met ? (m.moved ? 'shift ' + m.dir + ' to ' + E.climateName(m.to) : 'shift ' + m.dir + ': not able') : 'no shift') + '   (' + m.test + ')');
     });
     console.log('New climate: ' + E.climateName(r.end) + (r.changed ? '' : ' (unchanged)'));
+    if (fx) console.log(settled);
   }
 } else if (cmd === 'vote') {
   var law = E.findLaw(pos.join(' '));

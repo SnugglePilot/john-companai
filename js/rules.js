@@ -15,6 +15,7 @@
  *              lead    how to choose: shown before the options
  *              hint    about what was chosen: shown after them
  *              turn    true when the answer lasts one game turn only
+ *              fresh   true when answering it again starts every question beneath it again
  *   plan     the Crown's family actions: a chain of picks down its climate's list
  *   by(...)  a value that depends on the Crown's climate
  *   mode(two, solo)  a value that differs between a two-player game and a solo game
@@ -179,14 +180,435 @@
     ]
   };
 
+  // ---------------------------------------------------------------- Events in India, and the Deploy action
+  // Both come from the Rules of Play (pages 22-23 and 28-33). The Handbook adds one line, on a Crown Commander.
+
+  // A question about the board as it stands right now. It is asked afresh each turn, and answering it again
+  // (for the next tile, the next region, the next Deploy) starts every question beneath it again.
+  function ask(id, q, options, o) {
+    var n = branch(id, q, options, { turn: true, fresh: true });
+    Object.keys(o || {}).forEach(function (k) { n[k] = o[k]; });
+    return n;
+  }
+
+  var TOP_TILE = 'the region pictured on top of the draw stack';
+  var REGION_KINDS = 'Sovereign: a large flag, or a dome with no flag. Dominated: a small flag.';
+  var WRITER_LOSS = [
+    "A writer on an order that closes goes back to its owner's supply.",
+    'A filled-order token on an order that closes is flipped to its closed side.'
+  ];
+  var EMPIRE_DECLINE = 'An empire left with only its capital is no longer an empire: the capital returns its flag too.';
+
+  function cascade() {
+    return table('Cascade', {
+      list: [
+        'Close every open order connected to an order of that region.',
+        'Where a connected order is already closed, close the northernmost open order of its region instead.',
+        'Where its region has no open order left, that region Cascades in turn.',
+        'A region Cascades only once for each event tile, though more than one Cascade can reach it.'
+      ].concat(WRITER_LOSS)
+    });
+  }
+  // Closing one order of a region, or all of them. With none left open, it Cascades instead.
+  function closing(id, q, all) {
+    return ask(id, q, [
+      opt('yes', 'Yes', [table(all ? 'Close its orders' : 'Close an order', {
+        list: [all ? 'Close every open order in that region.' : 'Close the northernmost open order in that region.'].concat(WRITER_LOSS)
+      })]),
+      opt('no', 'No, all are closed', [cascade()])
+    ]);
+  }
+
+  var PLACE_SOVEREIGN = [
+    'Put it on the border of that region that matches the shape on the event tile: circle, triangle or square.',
+    'It faces the region across that border. An Invasion looms.',
+    'If the region it faces is already dominated by the one it stands in, use the first region clockwise from that border that is not.',
+    "If every neighbour is dominated, use the border matching the shape on the Elephant redirect arrow instead, with the Elephant pointing at the empire's capital."
+  ];
+  // The Elephant's March. o.notes: a rider on the move; o.shape: the border to use when the tile shows none.
+  function march(o) {
+    o = o || {};
+    var move = { text: 'Move the Elephant to ' + TOP_TILE + '.' };
+    if (o.notes) move.notes = o.notes;
+    return [
+      table("The Elephant's March", move),
+      ask('ev-march', 'What kind of region did the Elephant move to?', [
+        opt('company', 'Company-controlled', [
+          table('Place the Elephant', { text: 'Put it in the centre of the region. A Rebellion against the Company looms.' })
+        ]),
+        opt('dominated', 'Dominated', [
+          table('Place the Elephant', { text: 'Put it on the border with the region that dominates it, facing that region. A Rebellion looms.' })
+        ]),
+        opt('sovereign', 'Sovereign', [
+          table('Place the Elephant', { list: o.shape ? [o.shape].concat(PLACE_SOVEREIGN.slice(1)) : PLACE_SOVEREIGN })
+        ])
+      ], { lead: REGION_KINDS })
+    ];
+  }
+  // After an Invasion Crisis that succeeded, the Elephant goes to the winner. The winner is sovereign,
+  // so there is nothing to ask.
+  function marchImperial() {
+    return [table("The Elephant's March", {
+      list: ['Imperial Ambitions: move the Elephant to the region of the capital that won, whatever is on top of the draw stack.'].concat(PLACE_SOVEREIGN)
+    })];
+  }
+
+  // ---- A Crisis between two regions the Company does not control.
+  function invasion() {
+    return [
+      table('Compare strengths', {
+        list: [
+          'The attacker: its tower levels, plus those of every other region in its empire, plus the number on the tile.',
+          'The defender: its tower levels, plus those of every other region in its empire.',
+          "The Invasion succeeds only if the attacker's total is the greater."
+        ]
+      }),
+      ask('ev-inv', 'Did the Invasion succeed?', [
+        opt('yes', 'Yes', [
+          table('The Invasion succeeds', {
+            list: [
+              "Remove any flag from the defender's dome and give it a flag matching the attacker's.",
+              'Shattered Empire: if the defender was a capital, every flag of its empire returns to the supply.',
+              'New Empire: an attacker with no flag takes a star flag from the supply. If none is left, no empire forms and neither region gets a flag.'
+            ],
+            notes: [EMPIRE_DECLINE]
+          })
+        ].concat(marchImperial())),
+        opt('no', 'No', [
+          table('The Invasion fails', { text: 'Remove one tower level from the attacker.' })
+        ].concat(march()))
+      ])
+    ];
+  }
+  // A dominated region against the region that dominates it. A Leader tile does not move the Elephant.
+  function rebellion(leader) {
+    function then(nodes) { return leader ? nodes : nodes.concat(march()); }
+    return [
+      table('Compare strengths', {
+        list: [
+          'The rebelling region: its tower levels, plus the number on the tile.',
+          'The region that dominates it: its own tower levels only. No other region of the empire counts.',
+          "The Rebellion succeeds only if the rebels' total is the greater."
+        ]
+      }),
+      ask('ev-reb', 'Did the Rebellion succeed?', [
+        opt('yes', 'Yes', then([
+          table('The Rebellion succeeds', {
+            text: 'The rebelling region is sovereign again: return its flag to the supply.',
+            notes: [EMPIRE_DECLINE]
+          }),
+          closing('ev-close', 'Does the rebelling region have an open order?', true)
+        ])),
+        opt('no', 'No', then([
+          table('The Rebellion fails', { text: 'Remove one tower level from the capital.' })
+        ]))
+      ])
+    ];
+  }
+
+  // ---- An attack on a Company-controlled region.
+  //      kind: 'invasion' or 'rebellion' (a Crisis tile), 'leader' (a Leader tile), 'foreign' (a Foreign Invasion).
+  function defence() {
+    return [
+      table('Mount a defence', {
+        list: [
+          "The Commander of that region's Army exhausts pieces of the Army worth that strength, or every piece left if they are worth less.",
+          'An officer or a regiment is worth 1. A local alliance is worth the number printed on it.',
+          'With no Commander, Military Affairs chooses the pieces. With neither, the Chairman does. A stand-in neither gains nor loses trophies.'
+        ]
+      }),
+      crown('If the Crown commands that Army', {
+        text: mode(
+          'The player holding the Button chooses which pieces of that Army are exhausted.',
+          'You choose which pieces of that Army are exhausted.')
+      })
+    ];
+  }
+  function attackFails(kind) {
+    var list = ['Remove all unrest from the region.', 'Its Commander takes a trophy.'];
+    if (kind === 'invasion') list.push('Remove one tower level from the attacking region, if it has one.');
+    return table('The attack fails', { list: list });
+  }
+  function regionLoss(kind, closeId) {
+    var dome = kind === 'foreign'
+      ? 'Put a dome back in the region, with tower levels equal to half the die rolled for the Invasion, rounded down.'
+      : 'Put a dome back in the region with one tower level.';
+    var out = [
+      table('The region is lost', {
+        steps: [
+          "*Tarnish the Commander's name.* The Commander's family returns half of its trophies, rounded up, to the supply. The Commander goes back to its family's supply.",
+          '*Officer rout.* Roll a die for every officer in that Army. Each 6 removes the officer.',
+          { only: { gg: false }, text: "*Governor eliminated.* A Governor of the region goes back to its family's supply. The office card returns to the unused offices, and any fatigue on it to the supply." },
+          '*Restore local authority.* Remove the Governor overlay, any Company ship and all unrest from the region. ' + dome + " Put the region's control token back in it, loot side facedown.",
+          "*Company humiliation.* Lower the Company's Standing by 1 for each region lost this turn, this one included. The first loss costs 1, the second 2 more."
+        ],
+        notes: ['If the Standing reaches Company Failure the game is over. Finish this phase, then go to Final Scoring.']
+      })
+    ];
+    if (kind === 'invasion') {
+      out.push(table('The empire grows', {
+        list: [
+          "The lost region takes a flag matching the attacker's.",
+          'New Empire: an attacker with no flag takes a star flag from the supply. If none is left, no empire forms and neither region gets a flag.'
+        ]
+      }));
+    }
+    out.push(closing(closeId, 'Does the lost region have an open order?', true));
+    return out;
+  }
+  // Once the first attack is settled, unrest anywhere else in the Company's regions rises too.
+  function unrestElsewhere() {
+    return ask('ev-unrest', 'Does any other Company-controlled region hold unrest?', [
+      opt('no', 'No', []),
+      opt('yes', 'Yes', [
+        table('A Rebellion in each of them', {
+          list: [
+            'Every other Company-controlled region holding unrest now faces a Rebellion of its own.',
+            'Take the Presidencies in order: Bombay, then Madras, then Bengal. Within a Presidency, its Commander chooses the order.',
+            'The strength of each Rebellion is the number of unrest in that region.',
+            'Its Commander mounts a defence in the same way.'
+          ]
+        }),
+        ask('ev-def-more', 'Did the pieces exhausted match the unrest?', [
+          opt('yes', 'Yes: the defence holds', [attackFails('rebellion')]),
+          opt('no', 'No: the region falls', regionLoss('rebellion', 'ev-close-more'))
+        ], { lead: 'Answer again for each of those regions.' })
+      ])
+    ]);
+  }
+  // A Leader or a Foreign Invasion moves the Elephant only when it takes the ground from under its feet.
+  function redirect(kind) {
+    return ask('ev-redirect', 'Was the Elephant standing wholly inside the region that fell?', [
+      opt('yes', 'Yes', march(kind === 'foreign' ? { shape: 'Put it on the border of that region marked with the circle.' } : {})),
+      opt('no', 'No', [table('The Elephant stays', { text: 'This event does not move it.' })])
+    ]);
+  }
+  function companyAttack(kind) {
+    var strength = kind === 'invasion' ? [
+      "The attacker's tower levels, plus those of every other region in its empire.",
+      'Plus the number on the tile.',
+      'Plus 1 for each unrest in the region attacked.'
+    ] : kind === 'foreign' ? [
+      'The die rolled for this Invasion.',
+      'Plus 1 for each unrest in the region.'
+    ] : [
+      'The number on the tile.',
+      'Plus 1 for each unrest in the region.'
+    ];
+    var held = [attackFails(kind), unrestElsewhere()];
+    var fell = regionLoss(kind, 'ev-close').concat([unrestElsewhere()]);
+    if (kind === 'invasion' || kind === 'rebellion') {
+      // A Crisis tile always ends with the Elephant's March.
+      held = held.concat(march());
+      fell = fell.concat(kind === 'invasion' ? marchImperial() : march());
+    } else {
+      fell.push(redirect(kind));
+    }
+    return [table('Strength of the attack', { list: strength })].concat(defence(), [
+      ask('ev-def', 'Did the pieces exhausted match that strength?', [
+        opt('yes', 'Yes: the defence holds', held),
+        opt('no', 'No: the region falls', fell)
+      ])
+    ]);
+  }
+
+  // ---- The seven event tiles.
+  function eventTiles() {
+    return ask('event', 'Which event tile was flipped?', [
+      opt('turmoil', 'Turmoil', [
+        closing('ev-turmoil', 'Does ' + TOP_TILE + ' have an open order?', false)
+      ]),
+      opt('windfall', 'Windfall', [
+        table('Windfall', {
+          list: [
+            'It falls on ' + TOP_TILE + ', and on every region that shares a border with it.',
+            'Each family takes £1 from the bank for each of its writers on an order in those regions.'
+          ]
+        })
+      ]),
+      opt('shuffle', 'Shuffle', march({ notes: ["If the draw stack is empty, shuffle first and do the Elephant's March last."] }).concat([
+        table('Shuffle the tiles', {
+          steps: [
+            'Shuffle this tile into what is left of the draw stack.',
+            'Shuffle the discards and put them facedown on top of the draw stack.'
+          ]
+        })
+      ])),
+      opt('leader', 'Leader', [
+        ask('ev-leader', 'What kind of region is pictured on top of the draw stack?', [
+          opt('company', 'Company-controlled', companyAttack('leader')),
+          opt('dominated', 'Dominated', rebellion(true)),
+          opt('sovereign', 'Sovereign', [table('A Leader rises', { text: 'Add one tower level to that region.' })])
+        ], { lead: REGION_KINDS })
+      ]),
+      opt('peace', 'Peace', [
+        ask('ev-peace', 'Where does the Elephant stand?', [
+          opt('border', 'On a border', [
+            table('Peace', {
+              list: [
+                'Open every order connected through the border the Elephant stands on.',
+                'Add one tower level to each region touching the Elephant that the Company does not control.'
+              ]
+            })
+          ].concat(march())),
+          opt('inside', 'Inside a Company-controlled region', [
+            table('Peace', {
+              list: [
+                'Open every order in that region.',
+                'Remove all unrest from it.'
+              ]
+            })
+          ].concat(march()))
+        ])
+      ]),
+      opt('crisis', 'Crisis', [
+        ask('ev-crisis', 'What does the Elephant show?', [
+          opt('invasion', 'Invasion', invasion()),
+          opt('company-invasion', 'Invasion of the Company', companyAttack('invasion')),
+          opt('rebellion', 'Rebellion', rebellion(false)),
+          opt('company-rebellion', 'Rebellion against the Company', companyAttack('rebellion'))
+        ], {
+          lead: 'Its tail marks the attacker and its head the defender. A sovereign attacker invades. A dominated attacker rebels against the region that dominates it. An Elephant in the centre of a Company-controlled region is a Rebellion against the Company.'
+        })
+      ]),
+      opt('foreign', 'Foreign Invasion', [
+        table('Foreign Invasion', {
+          steps: [
+            'Roll the storm die.',
+            'Each sea zone it shows brings an Invasion to the region linked to it: West Indian to Bombay, South Indian to Madras, East Indian to Bengal.',
+            'A die that shows no storm brings one Invasion, to ' + TOP_TILE + '.',
+            'For each Invasion, roll a die. That is its strength.'
+          ]
+        }),
+        ask('ev-foreign', 'Is the invaded region Company-controlled?', [
+          opt('no', 'No', [
+            table('Compare strengths', {
+              list: [
+                'The Invasion: the die rolled.',
+                'The defender: its tower levels, plus those of every other region in its empire.',
+                'The Invasion succeeds only if the die is the greater.'
+              ]
+            }),
+            ask('ev-foreign-won', 'Did the Invasion succeed?', [
+              opt('yes', 'Yes', [
+                table('The region falls', {
+                  list: [
+                    'Return any flag on its dome to the supply. If it was a capital, return every flag of that colour.',
+                    'Set its tower to half the die rolled, rounded down.'
+                  ],
+                  notes: [EMPIRE_DECLINE]
+                }),
+                closing('ev-close', 'Does that region have an open order?', true)
+              ]),
+              opt('no', 'No', [table('The Invasion fails', { text: 'Nothing changes, and the Elephant does not move.' })])
+            ])
+          ]),
+          opt('yes', 'Yes', companyAttack('foreign'))
+        ], { lead: 'Answer again for each region invaded.' })
+      ])
+    ], { lead: 'Choose again for each tile. That clears the answers beneath it.' });
+  }
+
+  // ---- Resolving one Deploy, whoever commands: the check, then what its result brings.
+  function deployFlow(id, crownCommands) {
+    var DICE = 'Each officer or regiment exhausted gives 1 die. Each local alliance exhausted gives the number of dice printed on it.';
+    function losses() {
+      return table('Check for losses', {
+        list: [
+          'Each family rolls a die for each of its officers exhausted in this Deploy. Regiments are never rolled for.',
+          'For each 6, that family returns one of its officers to its supply.'
+        ]
+      });
+    }
+    function result(inside) {
+      var won = inside ? [
+        losses(),
+        table('Divide the loot', {
+          list: [
+            'A Company-controlled region has no tower to loot, so the loot is the minimum: £1 for each officer used that survived, plus £1, from the bank.',
+            "The Commander takes £1 as the Commander's share.",
+            'Each family takes £1 for each of its officers used that survived.'
+          ]
+        }),
+        table('Impose order', { list: ['Open every order in the region.', 'Remove all unrest from it.'] })
+      ] : [
+        losses(),
+        table('Divide the loot', {
+          steps: [
+            'Take from the bank £4 for each tower level of the region, plus the amount on its loot token if the token is faceup.',
+            'Loot minimum: if that is less than £1 for each officer used that survived, plus £1, raise it to that.',
+            "The Commander takes £1 as the Commander's share, and £1 for each of their own surviving officers.",
+            'Going clockwise, each family in turn takes £1 for each of its surviving officers.',
+            'If money is left, pay the bank £1 for each regiment and each local alliance used, whatever its strength.',
+            "If money is still left, go round again, starting from the Commander's share."
+          ],
+          notes: ['Stop as soon as the money runs out.']
+        }),
+        table('Take trophies', {
+          list: [
+            'The Commander takes one trophy for each tower level of the region.',
+            'Remove the tower and the dome.',
+            'If the region was a capital, remove every flag that matches it.'
+          ]
+        }),
+        table('Impose order', { text: 'Open every order in the region.' }),
+        table('Form a Governorship', {
+          steps: [
+            "Move the region's loot token to the space above the President's box, region symbol faceup. The region now belongs to this Presidency.",
+            'Place the matching Governor overlay in the region. It is now Company-controlled.',
+            { only: { gg: false }, text: 'Take the matching Governor card from the unused offices and put it in the Vacant Offices box.' }
+          ],
+          notes: ['If the Elephant stood in that region facing another, move it to the centre of the region. It now threatens a Rebellion against the Company.']
+        })
+      ];
+      return ask('dep-roll-' + id, 'How did the check come out?', [
+        opt('success', '{1-2} Success', won),
+        opt('failure', '{3-4} Failure', [
+          losses(),
+          table('The Deploy fails', {
+            text: crownCommands ? 'Nothing else happens.' : 'Nothing else happens. You may try again while the Army has pieces left to exhaust.'
+          })
+        ]),
+        opt('catastrophe', '{5-6} Catastrophic failure', [
+          losses(),
+          table('Catastrophic failure', {
+            steps: [
+              "The Commander's family returns half of its trophies, rounded up, to the supply.",
+              "The Commander goes back to its family's supply.",
+              'That Army takes no more actions this turn.'
+            ]
+          })
+        ])
+      ], { lead: 'The lowest die rolled decides.' });
+    }
+    return ask('dep-' + id, 'Resolving a Deploy: what kind of region is the target?', [
+      opt('outside', 'Not Company-controlled', [
+        table('The Deploy check', {
+          list: [DICE, "Take away the region's strength: its tower levels, plus those of every other region in its empire."]
+        }),
+        result(false)
+      ]),
+      opt('inside', 'Company-controlled', [
+        table('The Deploy check', {
+          list: [DICE, 'A Company-controlled region takes no dice away.', 'It can be the target only while it has a closed order or unrest.']
+        }),
+        result(true)
+      ])
+    ], { lead: 'Choose again for each Deploy.' });
+  }
+
   // ---------------------------------------------------------------- Presidencies
 
   var NO_ALLIANCE = 'It buys no local alliance.';
   var CHEAP_ALLIANCE = 'It tries to buy the cheapest local alliance it can afford.';
   var DEAR_ALLIANCE = 'It tries to buy the most expensive local alliance it can afford.';
 
+  // Who is President decides which favors about local alliances can be had: it is asked at the top of the
+  // same page, so a favor that needs the other kind of President is not shown.
+  function presidentIs(id, who) { return { held: { by: who, of: ['pres-' + id] } }; }
+  function vacantPresident(id) { var a = {}; a['pres-' + id] = ['vacant']; return a; }
   // A Crown Commander's local alliances. What it buys turns on the climate and the Army's strength.
-  function alliances(text, o) {
+  function alliances(id, text, o) {
     var n = crown('Local alliances', {
       text: text,
       notes: ['The President pays and must consent. A Crown President always consents to a Crown Commander.'],
@@ -198,11 +620,13 @@
           'lion', 'The Crown must buy a more expensive local alliance.',
           'bear peacock', 'The Crown must buy a less expensive local alliance.')),
         fav(by('bull stag', null, 'lion', -1, 'bear peacock', -2),
-          'If the Crown also holds the Presidency, it buys no local alliance.'),
-        fav(1, 'Consent to the Crown buying local alliances in your Presidency. Not on offer if you paid cubes to make it buy.')
+          'If the Crown also holds the Presidency, it buys no local alliance.', { only: presidentIs(id, ['crown']) }),
+        fav(1, 'Consent to the Crown buying local alliances in your Presidency. Not on offer if you paid cubes to make it buy.', { only: presidentIs(id, ['you']) })
       ]
     });
     Object.keys(o || {}).forEach(function (k) { n[k] = o[k]; });
+    // With no President there is nobody to approve an alliance: a single step says so instead.
+    n.only = Object.assign({}, n.only, presidentIs(id, ['crown', 'you']));
     return n;
   }
 
@@ -285,13 +709,17 @@
         branch('cmd-' + id, 'Who commands the Army of ' + name + '?', [
           opt('crown', 'The Crown', [
             // As Bull or Stag the Crown buys none, however strong the Army is, so there is nothing to ask.
-            alliances(NO_ALLIANCE, { only: { climate: ['bull', 'stag'] } }),
+            alliances(id, NO_ALLIANCE, { only: { climate: ['bull', 'stag'] } }),
             branch('army-' + id, 'How strong is the Army of ' + name + '?', [
-              opt('0', '0', [alliances(NO_ALLIANCE)]),
-              opt('1', '1', [alliances(NO_ALLIANCE)]),
-              opt('2', '2', [alliances(by('bull stag lion', NO_ALLIANCE, 'bear peacock', DEAR_ALLIANCE))]),
-              opt('3', '3 or more', [alliances(by('bull stag', NO_ALLIANCE, 'lion', CHEAP_ALLIANCE, 'bear peacock', DEAR_ALLIANCE))])
-            ], { turn: true, only: { climate: ['lion', 'bear', 'peacock'] } }),
+              opt('0', '0', [alliances(id, NO_ALLIANCE)]),
+              opt('1', '1', [alliances(id, NO_ALLIANCE)]),
+              opt('2', '2', [alliances(id, by('bull stag lion', NO_ALLIANCE, 'bear peacock', DEAR_ALLIANCE))]),
+              opt('3', '3 or more', [alliances(id, by('bull stag', NO_ALLIANCE, 'lion', CHEAP_ALLIANCE, 'bear peacock', DEAR_ALLIANCE))])
+            ], { turn: true, only: Object.assign({ climate: ['lion', 'bear', 'peacock'] }, presidentIs(id, ['crown', 'you'])) }),
+            crown('Local alliances', {
+              only: { ans: vacantPresident(id) },
+              text: 'With no President, nobody can approve a local alliance. The Crown buys none.'
+            }),
             crown('Choose a target', {
               ladder: {
                 lead: 'It Deploys in the first of these it can',
@@ -328,6 +756,7 @@
                 })
               ]
             }),
+            deployFlow(id, true),
             crown('Deploy again?', {
               text: by(
                 'bull stag lion', 'It does not Deploy again.',
@@ -341,10 +770,15 @@
           ]),
           opt('you', 'Human', [
             you('Local alliances', {
+              only: presidentIs(id, ['crown', 'you']),
               text: "Buying one needs the President's consent, and the President's treasury pays.",
               favors: [
-                fav(by('bull stag', -2, 'lion', -1, 'bear peacock', 0), 'A Crown President consents to your buying a local alliance.')
+                fav(by('bull stag', -2, 'lion', -1, 'bear peacock', 0), 'A Crown President consents to your buying a local alliance.', { only: presidentIs(id, ['crown']) })
               ]
+            }),
+            you('Local alliances', {
+              only: { ans: vacantPresident(id) },
+              text: 'With no President, nobody can approve a local alliance. You cannot buy one.'
             }),
             you('Deploy', {
               text: 'Deploy as often as you wish and can afford.',
@@ -354,7 +788,8 @@
                 fav(by('bull stag lion', 1, 'bear peacock', null),
                   'Succeed at a Deploy in a Company-controlled region of a Crown Presidency that has at least one Crown writer.')
               ]
-            })
+            }),
+            deployFlow(id, false)
           ]),
           opt('vacant', 'Vacant', [
             table('No Commander', { text: 'This Army takes no actions.' })
@@ -365,10 +800,11 @@
             crown('Trade: the roll', {
               list: tpl(by('bull', 2, 'stag', 3, 'lion', 4, 'bear', 5, 'peacock', 6), function (n) {
                 return [
-                  'The Crown spends whatever it takes to roll *' + dice(n) + '*.',
+                  'The Crown spends whatever it takes to roll at least *' + dice(n) + '*. That number is a minimum.',
+                  'If it cannot pay for that many, it does not trade.',
                   'Each region it declares beyond the home region costs it a die.',
                   'It aims first for the most valuable trade route.',
-                  'It trades in fewer regions only if that is the only way to reach its number of dice.',
+                  'It trades in fewer regions only if that is the only way to reach its minimum.',
                   'If money is left in the treasury, it adds up to £3 more to the roll.'
                 ];
               }),
@@ -410,7 +846,7 @@
           opt('vacant', 'Vacant', [
             table('No Trade', { text: 'With no President, this Presidency does not trade.' })
           ])
-        ], { echo: true })
+        ], { echo: true, wait: 'Choose the President, above, to see the steps.' })
       ]
     };
   }
@@ -437,16 +873,53 @@
     '1813': { grid: true, head: ['Turn', '5', '6', '7', '8'], rows: [['Points', '-4', '-3', '-2', '-1']] }
   });
 
+  // The Power Award, from the End Game Scoring table printed on the board: the victory points for the most
+  // power and for the second most, by the turn the game ended on. Asked as a question, so that only the row
+  // that applies is shown.
+  var POWER_AWARD = [
+    { id: '1-3', label: 'Turn 1, 2 or 3', first: 3, second: 1 },
+    { id: '4-6', label: 'Turn 4, 5 or 6', first: 5, second: 2 },
+    { id: '7-8', label: 'Turn 7 or 8', first: 8, second: 4 }
+  ];
+  function points(n) { return '*' + n + '* victory point' + (n === 1 ? '' : 's'); }
+  function powerAward() {
+    return branch('final-turn', 'Which turn did the game end on?', POWER_AWARD.map(function (a) {
+      return opt(a.id, a.label, [
+        table('Power Award', {
+          list: mode(
+            [
+              'Most power: ' + points(a.first) + '.',
+              'Second-most power: ' + points(a.second) + '.'
+            ],
+            [
+              'Most power: ' + points(a.first) + '.',
+              'Second-most power: nothing. In a solo game only first place scores.'
+            ]),
+          notes: [
+            { only: TWO, text: 'A tie for the most: each tied family scores ' + a.second + ' instead, and nobody else scores.' },
+            { only: TWO, text: 'A tie for second: nobody scores for second.' }
+          ]
+        })
+      ]);
+    }), { lead: 'This sets the Power Award.' });
+  }
+
   // ---------------------------------------------------------------- The stops
 
   var STOPS = [
     // ------------------------------------------------------------ Before play
     {
-      id: 'setup', group: 'start', title: mode('Setup for two players', 'Setup for solo play'), short: 'Setup',
-      intro: mode('Lay the game out for three families. The Crown is the third.', 'Lay the game out with the Crown standing in for two families.'),
+      id: 'setup', group: 'start', title: 'Setting up the game', short: 'Setup',
+      // The Crown, drawn for this page in the manner of a Georgian satirical print. Shown here and nowhere else.
+      figure: {
+        src: 'img/the-crown.svg', width: 400, height: 500,
+        alt: 'A satirical etching in the Georgian manner: a stout clockwork courtier in a red coat, wound by a great brass key in his back and wearing a crown too large for his wig, holds up a single red cube and admires it.',
+        caption: '*The Crown;* or, an Automaton of the First Quality.'
+      },
       notice: [
-        'An unofficial player aid for John Company (second edition), designed by Cole Wehrle and published by Wehrlegig Games. The Crown was designed by Richard Wilkins.',
-        'Everything here is paraphrased from the Crown Handbook and the Rules of Play. Where they and this page disagree, they are right.'
+        'An unofficial player aid for [John Company (second edition)](https://wehrlegig.com/products/john-company-second-edition), designed by Cole Wehrle and published by Wehrlegig Games. The Crown was designed by Richard Wilkins.',
+        'Everything here is paraphrased from the Crown Handbook and the Rules of Play. The game is licensed under [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).',
+        'This page was made by Andy Moore. Send feedback through [andymoore.dev](https://andymoore.dev).'
       ],
       nodes: [
         setting('players'),
@@ -630,8 +1103,9 @@
         }),
         table('Attrition', {
           steps: [
-            "Roll one die for each office card, the Crown's offices included.",
-            'Add 1 for each fatigue on the card, and 1 more for the Chairman.'
+            "Roll one die for each occupied office card, the Crown's offices included.",
+            'For each fatigue on the card, add 1 to the number rolled.',
+            'For the Chairman, add 1 more to the number rolled.'
           ],
           list: [
             '{1-2} Nothing happens.',
@@ -644,7 +1118,7 @@
           steps: [
             "Halve what is left in the Crown's family treasury, rounding up. That is the most it will spend on this pensioner.",
             'It retires to the prize worth the most victory points that this covers.',
-            'It takes the £2 prize only when that retirement is what entitles it to a London Season card.'
+            'It takes the £2 prize only when that retirement is what entitles it to a London Season card. (For example, it will never retire to the £2 space if it has already retired a pensioner this turn.)'
           ],
           notes: [
             { only: HARDER, text: 'In the Final Retirement at the end of the game, the Crown instead spends as much as it can on its pensioners.' }
@@ -664,7 +1138,7 @@
             'Ties go to the most window icons, then clockwise from the Prime Minister.'
           ]
         }),
-        crown("The Crown's card", {
+        crown("The Crown's Prestige Card", {
           steps: [
             'It takes the card in the position of the shaded card at the top of the faceup AI card.',
             'If that place is empty, it takes the next card to the right, wrapping round to the leftmost.'
@@ -672,7 +1146,7 @@
           ties: ['splay'],
           list: [
             "*Spouse:* the Crown ignores the card's text, but keeps its retirement discount and victory points.",
-            '*Blackmail:* kept facedown. You may not peek at it.',
+            '*Blackmail:* kept facedown. The Crown will never use it, and you may not peek at it.',
             '*Enterprise:* kept faceup, and it works for the Crown.',
             'A card that says the Crown "may" do something: it will not.',
             "A card that needs the Crown's permission or consent: it refuses."
@@ -827,6 +1301,10 @@
       intro: 'Vacant offices are filled in the order printed on the backs of their cards, starting with the Chairman.',
       nodes: [
         you('Trade company shares', {
+          text: mode(
+            'Players can trade amongst themselves at any time, but this is an opportunity to interact with Crown shares.',
+            'This is your opportunity to interact with Crown shares.'
+          ),
           favors: [
             fav(1, 'Give £1 from your family treasury to the Crown, if the Crown holds the majority of Company shares.'),
             fav(by('bull', -6, 'stag lion', -4, 'bear peacock', -3), 'Take a Company share from the Crown. One of its shares becomes yours.'),
@@ -1432,14 +1910,17 @@
             '{1-2} The ship is safe.',
             '{3-4} The ship is fatigued. A ship that was already fatigued sinks.',
             '{5-6} The ship sinks and returns to its shipyard.'
+          ],
+          notes: ['The face with three storms strikes every sea zone. A ship that sinks goes back unfatigued.']
+        }),
+        table('Flip the event tiles', {
+          list: [
+            'Resolve as many events as the number on the storm die.',
+            'For each one, flip the top tile of the draw stack.',
+            'Peace and Crisis happen where the Elephant stands. Most of the others happen in the region pictured on the tile now on top of the draw stack.'
           ]
         }),
-        table('Events', { text: 'Resolve as many event tiles as the storm die shows.' }),
-        crown('If a Crown Commander must meet a Crisis', {
-          text: mode(
-            'The player holding the Button chooses which pieces of that Army are exhausted.',
-            'You choose which pieces of that Army are exhausted.')
-        })
+        eventTiles()
       ]
     },
     {
@@ -1607,20 +2088,15 @@
             'Blackmail cards and the spouse that give power count too, and blackmail counts faceup or facedown.'
           ]
         }),
-        table('Power Award', {
-          list: mode(
-            [
-              'The families with the most and the second-most power score the victory points shown on the board.',
-              'A tie for the most: each tied family scores the lower value, and nobody else scores.',
-              'A tie for second: nobody scores for second.'
-            ],
-            [
-              'Only first place scores victory points.'
-            ])
-        }),
+        powerAward(),
         branch('fate', 'Did the Company survive?', [
           opt('yes', 'It survived', [
-            table('The Court', { text: 'Each Company share scores the victory points shown on the Court.' }),
+            table('The Court', {
+              list: [
+                'Each Company share scores the victory points shown on the Court.',
+                'Workshops score *no* victory points here. They score only when the Company fails.'
+              ]
+            }),
             table('Final Retirement', {
               steps: [
                 "Roll for attrition, the Crown's offices included.",

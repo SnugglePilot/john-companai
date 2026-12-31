@@ -125,6 +125,15 @@
         if (Object.prototype.hasOwnProperty.call(only.ans, k) && only.ans[k].indexOf(ctx.choices[k]) < 0) return false;
       }
     }
+    // held: { by: ['crown'], of: ['pres-bombay'] }: one of these offices must be in such hands.
+    // An office nobody has answered for yet may be, so it rules nothing out.
+    if (only.held) {
+      var could = only.held.of.some(function (id) {
+        var a = ctx.choices[id];
+        return a === undefined || a === null || a === '' || only.held.by.indexOf(a) >= 0;
+      });
+      if (!could) return false;
+    }
     return true;
   }
   // Something shown because of the difficulty is flagged with it.
@@ -166,7 +175,7 @@
 
   // Every question in the guide: { id: { options, turn, clears, stops } }
   //   turn    the answer lasts one game turn
-  //   clears  answers that depend on this one and are dropped when it changes
+  //   clears  answers that depend on this one and are dropped whenever it is answered
   //   stops   where it is asked
   var META = null;
   function planPicks(n) {
@@ -185,11 +194,27 @@
       if (m.stops.indexOf(stopId) < 0) m.stops.push(stopId);
       return m;
     }
+    // Every question asked under any answer of this one.
+    function beneath(n, out) {
+      n.options.forEach(function (o) {
+        (function down(nodes) {
+          nodes.forEach(function (x) {
+            if (x.t !== 'branch') return;
+            if (out.indexOf(x.id) < 0 && x.id !== n.id) out.push(x.id);
+            x.options.forEach(function (xo) { down(xo.nodes); });
+          });
+        })(o.nodes);
+      });
+      return out;
+    }
     R.STOPS.forEach(function (st) {
       (function walkAll(nodes) {
         nodes.forEach(function (n) {
           if (n.t === 'branch') {
-            add(n.id, n.options.map(function (o) { return o.id; }), !!n.turn, st.id);
+            var m = add(n.id, n.options.map(function (o) { return o.id; }), !!n.turn, st.id);
+            // Asked afresh each time (one event tile after another, one Deploy after another):
+            // answering it, even with the same answer, starts everything under it again.
+            if (n.fresh) beneath(n, m.clears);
             n.options.forEach(function (o) { walkAll(o.nodes); });
           } else if (n.t === 'plan') {
             var ids = planPicks(n), acts = Object.keys(n.actions).concat(['none']);
@@ -261,6 +286,33 @@
       next: !last ? ref(seq[i + 1], 'Next')
         : ctx.choices['last-turn'] === 'yes' ? ref('scoring', 'The game is over') : ref(seq[0], 'Next turn')
     };
+  }
+
+  // Every way the questions on one page can be answered, depth first: visit(view, choices) is called once
+  // for each complete set of answers. Returns how many there were. `limit` stops a runaway walk.
+  function everyPath(stopId, ctx, visit, limit) {
+    ctx = normalize(ctx);
+    var count = 0, max = limit || 20000;
+    (function go(choices) {
+      if (count >= max) return;
+      var c = { climate: ctx.climate, settings: ctx.settings, choices: choices, shift: ctx.shift };
+      var v = view(stopId, c), open = null;
+      (function find(nodes) {
+        for (var i = 0; i < nodes.length && !open; i++) {
+          var n = nodes[i];
+          if (n.kind !== 'branch') continue;
+          if (!n.selected && !n.again) open = n; else find(n.nodes);
+        }
+      })(v.nodes);
+      if (!open) { count++; if (visit) visit(v, choices); return; }
+      open.options.forEach(function (o) {
+        var next = {};
+        Object.keys(choices).forEach(function (k) { next[k] = choices[k]; });
+        next[open.id] = o.id;
+        go(next);
+      });
+    })(ctx.choices || {});
+    return count;
   }
 
   // ------------------------------------------------------------ favors
@@ -444,12 +496,15 @@
         if (!n.options.some(function (o) { return o.id === chosen; })) chosen = null;
         var b = {
           kind: 'branch', nid: nid, id: n.id, q: n.q, lead: n.lead || '', hint: n.hint || '', echo: !!n.echo, turn: !!n.turn,
+          // Asked already, further up this page: it is not asked again here, and only its steps are shown.
+          again: !!(counter.asked && counter.asked[n.id]), wait: n.wait || '',
           // A plain question has nothing under any of its answers: other steps read the answer instead.
           plain: n.options.every(function (o) { return !o.nodes.length; }),
           selected: chosen,
           options: n.options.map(function (o) { return { id: o.id, label: o.label, selected: o.id === chosen }; }),
           nodes: []
         };
+        (counter.asked = counter.asked || {})[n.id] = true;
         n.options.forEach(function (o, oi) {
           if (o.id === chosen) b.nodes = walk(o.nodes, ctx, nid + '.' + oi, counter);
         });
@@ -487,6 +542,7 @@
     return {
       id: id, title: s.title, numeral: s.numeral || '', group: s.group, eyebrow: eyebrow, intro: s.intro || '',
       notice: (s.notice || []).slice(),
+      figure: s.figure || null,
       climate: ctx.climate, climateName: climateName(ctx.climate),
       position: seq.indexOf(id), count: seq.length,
       prev: nb.prev, next: nb.next,
@@ -528,15 +584,32 @@
     };
   }
 
+  // At some Standings the dice cannot matter: every count of successes leaves the climate in the same place.
+  // (A Bull climate at Standing 4 stays a Bull; any climate at Standing 7 goes two to the left.)
+  function shiftFixed(climate, standing) {
+    var end = null;
+    for (var s = 0; s <= 6; s++) {
+      var e = climateShift(climate, standing, s).end;
+      if (end !== null && e !== end) return null;
+      end = e;
+    }
+    return { start: climate, end: end, changed: end !== climate, standing: Math.max(0, Math.min(7, Math.round(standing))) };
+  }
+
+  // fixed: where the climate ends whatever is rolled, when the Standing alone settles it; then no roll is asked for.
+  // result: where it ends for the roll typed in. Once a shift has been applied, neither is offered again.
   function shiftModel(shiftState, climate) {
     shiftState = shiftState || {};
     var standing = typeof shiftState.standing === 'number' ? shiftState.standing : null;
     var successes = typeof shiftState.successes === 'number' ? shiftState.successes : null;
+    var applied = shiftState.applied || null;
+    var fixed = standing !== null && !applied ? shiftFixed(climate, standing) : null;
     return {
       climate: climate, climateName: climateName(climate),
       standing: standing, successes: successes,
-      applied: shiftState.applied || null,
-      result: standing !== null && successes !== null ? climateShift(climate, standing, successes) : null
+      applied: applied,
+      fixed: fixed,
+      result: !fixed && standing !== null && successes !== null ? climateShift(climate, standing, successes) : null
     };
   }
 
@@ -606,7 +679,11 @@
 
   // ------------------------------------------------------------ plain text (command line, checks)
 
-  function plain(s) { return String(s).replace(/\*/g, '').replace(/\{(1-2|3-4|5-6|5\+)\}/g, '[$1]'); }
+  function plain(s) {
+    return String(s).replace(/\*/g, '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, function (all, words, url) {
+      return url.replace(/^https?:\/\//, '').replace(/\/$/, '') === words ? url : words + ' <' + url + '>';
+    }).replace(/\{(1-2|3-4|5-6|5\+)\}/g, '[$1]');
+  }
   function tag(d) { return d ? '[' + d.toUpperCase() + '] ' : ''; }
 
   function toText(v) {
@@ -643,11 +720,15 @@
             out.push(pad + '   favors:');
             n.favors.forEach(function (f) { favLine(f, pad + ' '); });
           }
+        } else if (n.kind === 'branch' && n.again) {
+          // Answered further up the page: here only the steps that follow are shown.
+          if (n.selected) nodes(n.nodes, depth);
+          else { out.push(''); out.push(pad + n.q + ': ' + plain(n.wait)); }
         } else if (n.kind === 'branch') {
           out.push('');
           if (n.lead) out.push(pad + '  (' + plain(n.lead) + ')');
           out.push(pad + '? ' + n.q + '  ' + n.options.map(function (o) {
-            return o.selected ? '[' + o.label + ']' : o.label;
+            return o.selected ? '[' + plain(o.label) + ']' : plain(o.label);
           }).join(' / '));
           nodes(n.nodes, depth + 1);
         } else if (n.kind === 'setting') {
@@ -672,8 +753,12 @@
             out.push(pad + '   - ' + (m.asked ? 'Extra votes for its treasury: ' + m.extra + '.' : 'Extra votes for its treasury: answer the question above.'));
           } else if (n.tool === 'shift') {
             out.push(pad + n.num + '. EVERYONE: ' + n.title);
-            out.push(pad + '   Roll six dice. Each [1-2] is a success.');
-            if (n.shift.result) out.push(pad + '   The climate ' + (n.shift.result.changed ? 'becomes ' : 'stays at ') + climateName(n.shift.result.end) + '.');
+            if (n.shift.fixed) {
+              out.push(pad + '   The climate ' + (n.shift.fixed.changed ? 'becomes ' : 'stays at ') + climateName(n.shift.fixed.end) + ' in this instance. No roll is needed.');
+            } else {
+              out.push(pad + '   Roll six dice. Each [1-2] is a success.');
+              if (n.shift.result) out.push(pad + '   The climate ' + (n.shift.result.changed ? 'becomes ' : 'stays at ') + climateName(n.shift.result.end) + '.');
+            }
           } else {
             out.push(pad + (n.num ? n.num + '. ' : '') + 'FIGURE: ' + (n.title || n.tool));
           }
@@ -704,11 +789,13 @@
     ribbon: ribbon,
     neighbours: neighbours,
     view: view,
+    everyPath: everyPath,
     climateShift: climateShift,
     findLaw: findLaw,
     lawVerdict: lawVerdict,
     lawsModel: lawsModel,
     shiftModel: shiftModel,
+    shiftFixed: shiftFixed,
     costLabel: costLabel,
     toText: toText
   };

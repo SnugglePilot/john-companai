@@ -195,7 +195,10 @@ button, select { font: inherit; color: inherit; }
   display: flex; align-items: baseline; gap: 0.6rem;
   text-decoration: none; margin-right: auto; min-width: 0;
 }
-.brand__mark { align-self: center; width: 1.7rem; height: 1.7rem; }
+/* The favicon, drawn in the page: the token takes the climate's colour, as the bar under it does. */
+.brand__mark { align-self: center; flex: none; width: 2.1rem; height: 2.1rem; }
+.brand__hept { fill: var(--c); }
+.brand__crown { fill: var(--c-on); }
 .brand__name { font: 400 1.75rem/1 var(--display); letter-spacing: 0.005em; white-space: nowrap; }
 .brand__ai { color: var(--c-ink); }
 
@@ -314,7 +317,32 @@ button, select { font: inherit; color: inherit; }
   border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 4px;
   font-size: 0.85rem; color: var(--ink-3);
 }
+/* The Crown's portrait on the Setup page: a hand-coloured print, pinned beside the title. */
+.stop__head--plate { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.25rem 2rem; align-items: start; }
+.stop__words { min-width: 0; }
+.plate { margin: 0.2rem 0 0; width: 13.5rem; }
+.plate__img {
+  display: block; width: 100%; height: auto;
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(20, 27, 51, 0.25), 0 10px 24px -10px rgba(20, 27, 51, 0.45);
+  transform: rotate(1.2deg);
+}
+.plate__cap {
+  margin-top: 0.75rem; text-align: center; text-wrap: balance;
+  font: italic 400 0.86rem/1.35 var(--serif); color: var(--ink-3);
+}
+.plate__cap strong { font-style: normal; font-weight: 400; font-variant-caps: small-caps; letter-spacing: 0.06em; color: var(--ink-2); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .plate__img { filter: brightness(0.86) contrast(1.04); }
+}
+:root[data-theme="dark"] .plate__img { filter: brightness(0.86) contrast(1.04); }
+@media (max-width: 62rem) {
+  .stop__head--plate { grid-template-columns: minmax(0, 1fr); }
+  .plate { width: 11.5rem; margin: 0 auto; }
+}
 .notice p + p { margin-top: 0.35rem; }
+.notice a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
+.notice a:hover { color: var(--ink); }
 
 /* The flow: a rail down the left, a mark on it for every step, a diamond for every question. */
 .flow, .arm { position: relative; display: grid; gap: 1rem; }

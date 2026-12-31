@@ -39,11 +39,16 @@ var branchOptions = {};
 var DIFFS = ['easy', 'normal', 'hard', 'expert'];
 var ROLL = /\{[^}]*\}/g, ROLL_OK = /^\{(1-2|3-4|5-6|5\+)\}$/;
 
+var heldOffices = [];
 function checkOnly(only, where) {
   if (!only) return;
   Object.keys(only).forEach(function (k) {
-    ok(['players', 'dereg', 'deregPossible', 'gg', 'china', 'difficulty', 'climate', 'ans'].indexOf(k) >= 0, where + ': unknown condition "' + k + '"');
+    ok(['players', 'dereg', 'deregPossible', 'gg', 'china', 'difficulty', 'climate', 'ans', 'held'].indexOf(k) >= 0, where + ': unknown condition "' + k + '"');
   });
+  if (only.held) {
+    ok(Array.isArray(only.held.by) && only.held.by.length > 0 && Array.isArray(only.held.of) && only.held.of.length > 0, where + ': "held" names who and which offices');
+    (only.held.of || []).forEach(function (id) { heldOffices.push([id, only.held.by, where]); });
+  }
   (only.difficulty || []).forEach(function (d) { ok(DIFFS.indexOf(d) >= 0, where + ': unknown difficulty ' + d); });
   (only.climate || []).forEach(function (c) { ok(CL.indexOf(c) >= 0, where + ': unknown climate ' + c); });
 }
@@ -289,8 +294,8 @@ eq(branchOf('family', 'fam-1', ctx('bear')).chart.filter(function (r) { return /
 eq(branchOf('family', 'fam-1', ctx('bull')).chart[1], 'Purchase Shipyard, £2', 'family: what a shipyard costs');
 eq(favorCosts('london', 'Before anyone retires', 'Take £1'), [-2, -2, -2, -2, -2], 'london: take £1 before retirements');
 eq(favorCosts('london', 'Once the Crown has retired', 'Take £1'), [-1, -1, -1, -1, -1], 'london: take £1 after retirements');
-eq(favorCosts('london', "The Crown's card", 'Take an enterprise'), [-5, -5, -5, -5, -5], 'london: enterprise card');
-eq(favorCosts('london', "The Crown's card", 'Take a blackmail'), [-4, -4, -4, -4, -4], 'london: blackmail card');
+eq(favorCosts('london', "The Crown's Prestige Card", 'Take an enterprise'), [-5, -5, -5, -5, -5], 'london: enterprise card');
+eq(favorCosts('london', "The Crown's Prestige Card", 'Take a blackmail'), [-4, -4, -4, -4, -4], 'london: blackmail card');
 
 // p.3 Firms, Hiring
 eq(favorCosts('firms', 'If you form a firm', 'Form a private firm', {}, DEREG), [-3, -3, -3, -3, -3], 'firms: forming a firm');
@@ -354,7 +359,7 @@ eq(CL.map(function (c) { return stepOf('military', 'Assign the Officers-in-Train
 eq(numberIn('bombay', 'Administer', /at least (\d) dic?e/, crownAll), [3, 2, 2, 2, 1], 'governor: dice');
 eq(CL.map(function (c) { return body(stepOf('bombay', 'On each success', ctx(c, crownAll))).match(/Tax|Ship|Regiment/)[0]; }), ['Tax', 'Tax', 'Ship', 'Regiment', 'Regiment'], 'governor: result');
 eq(favorCosts('bombay', 'Administer', 'The Crown takes no', crownAll), [-3, -3, -3, -3, -3], 'governor: no Administer');
-eq(favorCosts('bombay', 'Local alliances', 'A Crown President consents', youAll), [-2, -2, -1, 0, 0], 'commander: consent from a Crown President');
+eq(favorCosts('bombay', 'Local alliances', 'A Crown President consents', Object.assign({}, youAll, { 'pres-bombay': 'crown' })), [-2, -2, -1, 0, 0], 'commander: consent from a Crown President');
 eq(favorCosts('bombay', 'Deploy', 'Succeed at a Deploy in a region the Company does not', youAll), [null, null, 1, 1, 1], 'commander: deploy outside');
 eq(favorCosts('bombay', 'Deploy', 'Succeed at a Deploy in a Company-controlled', youAll), [1, 1, 1, null, null], 'commander: deploy inside');
 eq(favorCosts('bombay', 'Local alliances', 'The Crown buys one more', crownAll), [-2, -2, -2, -1, -1], 'crown commander: extra alliance');
@@ -365,7 +370,13 @@ eq(numberIn('bombay', 'Muster and roll', /Company-controlled region: (\d) dic?e/
 eq(CL.map(function (c) { return stepOf('bombay', 'Choose a target', ctx(c, crownAll)).ladder.rungs.length; }), [4, 4, 3, 3, 3], 'deploy: target list lengths');
 eq(CL.map(function (c) { return /does not/.test(stepOf('bombay', 'Deploy again?', ctx(c, crownAll)).text); }), [true, true, true, false, false], 'deploy again?');
 eq(favorCosts('bombay', 'Deploy again?', 'The Crown', crownAll), [-2, -2, -1, -1, -1], 'deploy again: change its mind');
-eq(numberIn('bombay', 'Trade: the roll', /to roll (\d) dic?e/, crownAll), [2, 3, 4, 5, 6], 'president: trade dice');
+eq(numberIn('bombay', 'Trade: the roll', /to roll at least (\d) dic?e/, crownAll), [2, 3, 4, 5, 6], 'president: trade dice');
+// Handbook, "If the Crown is President": "the required minimum number of dice to still trade".
+['bombay', 'madras', 'bengal'].forEach(function (id) {
+  var c = ctx('lion', crownAll), roll = stepOf(id, 'Trade: the roll', c).list.map(function (l) { return l.text; });
+  eq(roll.slice(0, 2), ['The Crown spends whatever it takes to roll at least *4 dice*. That number is a minimum.', 'If it cannot pay for that many, it does not trade.'], id + ': the trade dice are a minimum, and a Crown that cannot pay for them does not trade');
+  ok(roll.indexOf('It trades in fewer regions only if that is the only way to reach its minimum.') >= 0, id + ': fewer regions only to reach the minimum');
+});
 eq(numberIn('china', 'Trade in China', /at least (\d) dic?e/, crownAll, { china: true }), [1, 2, 2, 3, 3], 'china: dice');
 
 // What a Crown Commander buys, by climate and the strength of its Army. The Handbook: Bull and Stag never;
@@ -458,8 +469,8 @@ function titlesOf(stop, c) {
 
   eq(E.normalize({}).settings.players, 'two', 'a game is for two players unless told otherwise');
   eq(E.normalize({ settings: { players: 'nine' } }).settings.players, 'two', 'an unknown player count falls back to two');
-  eq(E.view('setup', ctx('lion', {}, SOLO)).title, 'Setup for solo play', 'setup title, solo');
-  eq(E.view('setup', ctx('lion', {}, TWO)).title, 'Setup for two players', 'setup title, two players');
+  eq([SOLO, TWO].map(function (p) { return E.view('setup', ctx('lion', {}, p)).title; }), ['Setting up the game', 'Setting up the game'], 'setup title: the same for either player count');
+  eq([SOLO, TWO].map(function (p) { return E.view('setup', ctx('lion', {}, p)).intro; }), ['', ''], 'setup has no subtitle');
   eq(E.view('setup', ctx('lion', {}, SOLO)).nodes[0].key, 'players', 'the Solo / Two players selector leads the setup stop');
   eq(E.sequence(SOLO), E.sequence(TWO), 'the turn has the same stops either way');
 
@@ -673,12 +684,66 @@ function titlesOf(stop, c) {
   function text(stop, c) { return E.toText(E.view(stop, c)); }
   var everyStop = R.STOPS.map(function (s) { return s.id; });
 
-  // Hiring: the share trade is named for what it is and says nothing else; the tie rule comes before the options.
-  var trade = E.view('hiring', ctx('lion')).nodes[0];
-  eq([trade.title, trade.text, trade.steps.length + trade.list.length + trade.notes.length, trade.favors.length > 0], ['Trade company shares', '', 0, true], 'hiring: step 1 is "Trade company shares", with its favors and nothing more');
+  // Hiring: the share trade is named for what it is, with one sentence on why it is here; the tie rule comes before the options.
+  var trade = E.view('hiring', ctx('lion', {}, { players: 'two' })).nodes[0];
+  eq([trade.title, trade.text, trade.steps.length + trade.list.length + trade.notes.length, trade.favors.length > 0],
+    ['Trade company shares', 'Players can trade amongst themselves at any time, but this is an opportunity to interact with Crown shares.', 0, true],
+    'hiring: step 1 is "Trade company shares", with one sentence and its favors');
+  eq(E.view('hiring', ctx('lion', {}, { players: 'solo' })).nodes[0].text, 'This is your opportunity to interact with Crown shares.', 'hiring: alone, there is nobody else to trade with');
   eq(branchOf('hiring', 'court', ctx('lion')).lead, 'A tie for the most shares counts as a majority for the former Chairman.', 'hiring: the tie rule is read before choosing');
   var deadlock = stepOf('hiring', 'Campaign as usual', ctx('lion', { court: 'nobody' }));
   ok(/former Chairman picks itself|was the former Chairman picks itself/.test(body(deadlock)) && !deadlock.silent, 'hiring: a Crown that was Chairman breaks the deadlock for itself, and the "not in the Handbook" note is gone');
+
+  // A favor is shown only where it can be had. Who is President is asked at the top of each Presidency page,
+  // so the favors about local alliances that need the other kind of President are left out.
+  ok(heldOffices.length > 0, 'conditions on who holds an office are in use');
+  heldOffices.forEach(function (h) {
+    var known = E.branches()[h[0]] || [];
+    ok(known.length > 0 && h[1].every(function (who) { return known.indexOf(who) >= 0; }), h[2] + ': "held" names a question the guide asks, and answers it offers');
+    ok(E.branchMeta()[h[0]] && E.branchMeta()[h[0]].stops.indexOf(h[2].split(/[\[ >:]/)[0]) >= 0, h[2] + ': and that question is asked on the same page');
+  });
+  ['bombay', 'madras', 'bengal'].forEach(function (id) {
+    var pid = 'pres-' + id, cid = 'cmd-' + id;
+    var favs = function (c) {
+      var s = nodeOf(id, function (n) { return n.kind === 'step' && n.title === 'Local alliances'; }, ctx('lion', c));
+      return s ? s.favors.map(function (f) { return f.text.split(/[.,]/)[0]; }) : null;
+    };
+    var words = function (c) { return body(nodeOf(id, function (n) { return n.kind === 'step' && n.title === 'Local alliances'; }, ctx('lion', c))); };
+    var set = function (pres, cmd) { var c = { }; c['army-' + id] = '3'; c[cid] = cmd; if (pres) c[pid] = pres; return c; };
+    // A human Commander.
+    eq(favs(set('crown', 'you')), ['A Crown President consents to your buying a local alliance'], id + ', human Commander under a Crown President: its consent can be bought');
+    eq(favs(set('you', 'you')), [], id + ', human Commander under a human President: no favor about consent');
+    eq(favs(set(null, 'you')), ['A Crown President consents to your buying a local alliance'], id + ', human Commander, President not yet answered: the favor is still shown');
+    eq([favs(set('vacant', 'you')), /nobody can approve a local alliance\. You cannot buy one/.test(words(set('vacant', 'you')))], [[], true], id + ', human Commander with no President: none can be bought');
+    // A Crown Commander (Lion, Army of 3: it tries for the cheapest).
+    eq(favs(set('crown', 'crown')), ['The Crown buys one more local alliance', 'The Crown must buy a more expensive local alliance', 'If the Crown also holds the Presidency'], id + ', Crown Commander under a Crown President: nothing for you to consent to');
+    eq(favs(set('you', 'crown')), ['The Crown buys one more local alliance', 'The Crown must buy a more expensive local alliance', 'Consent to the Crown buying local alliances in your Presidency'], id + ', Crown Commander under a human President: the Crown does not hold the Presidency');
+    eq(favs(set(null, 'crown')).length, 4, id + ', Crown Commander, President not yet answered: all four are shown');
+    eq([favs(set('vacant', 'crown')), /nobody can approve a local alliance\. The Crown buys none/.test(words(set('vacant', 'crown'))), !!branchOf(id, 'army-' + id, ctx('lion', set('vacant', 'crown')))], [[], true, false], id + ', Crown Commander with no President: it buys none, and the Army is not sized up');
+    eq(flat(E.view(id, ctx('lion', set('vacant', 'crown'))).nodes).filter(function (n) { return n.kind === 'step' && n.title === 'Local alliances'; }).length, 1, id + ': one Local alliances step at a time');
+  });
+
+  // Bombay, Madras, Bengal: the President is asked once, at the top. The Trade part reads that answer.
+  ['bombay', 'madras', 'bengal'].forEach(function (id) {
+    var name = id.charAt(0).toUpperCase() + id.slice(1), pid = 'pres-' + id;
+    var asks = function (c) { return flat(E.view(id, c).nodes).filter(function (n) { return n.kind === 'branch' && n.id === pid; }); };
+    eq(asks(ctx('lion')).map(function (n) { return [n.q, n.again]; }), [['Who is President of ' + name + '?', false], ['Trade in ' + name, true]], id + ': the Trade part repeats the question of the top');
+    if (V) {
+      var none = V.stopHTML(E.view(id, ctx('lion')), {});
+      eq((none.match(new RegExp('data-arg="' + pid + '"', 'g')) || []).length, 3, id + ': the President is chosen in one place only (Crown, Human, Vacant)');
+      ok(/Trade in [A-Z][a-z]+<\/p><p class="branch__hint">Choose the President, above, to see the steps\.<\/p>/.test(none) && !/Crown President|Human President/.test(none), id + ': until then the Trade part says where to choose');
+      [['crown', 'Trade: the roll'], ['you', 'Trade as usual.'], ['vacant', 'this Presidency does not trade']].forEach(function (pair) {
+        var c = {}; c[pid] = pair[0];
+        var html = V.stopHTML(E.view(id, ctx('lion', c)), {});
+        ok(html.indexOf(pair[1]) >= 0 && !/Crown President|Human President|Trade in [A-Z][a-z]+<\/p>/.test(html), id + ', President ' + pair[0] + ': its Trade steps follow with no second selector');
+        eq((html.match(new RegExp('data-arg="' + pid + '"', 'g')) || []).length, 3, id + ', President ' + pair[0] + ': still one place to choose');
+        var txt = E.toText(E.view(id, ctx('lion', c)));
+        ok(txt.indexOf('? Trade in') < 0 && txt.indexOf(pair[1].replace('Trade: the roll', 'Trade: the roll')) >= 0, id + ', President ' + pair[0] + ': the plain text does the same');
+      });
+    }
+  });
+  // Revenue asks who is Chairman in one place only, so there it stays a question.
+  eq(flat(E.view('revenue', ctx('lion')).nodes).filter(function (n) { return n.kind === 'branch' && n.id === 'chairman'; }).map(function (n) { return [n.echo, n.again]; }), [[true, false]], 'revenue: the Chairman is still asked');
 
   // A vacant Chairman is not a thing.
   ['chairman', 'revenue'].forEach(function (stop) {
@@ -740,11 +805,43 @@ function titlesOf(stop, c) {
   eq([E.neighbours('scoring', {}).prev.id, E.neighbours('scoring', {}).next], ['upkeep', null], 'Final Scoring ends the guide');
   eq(E.view('scoring', {}).eyebrow, 'After the last turn', 'Final Scoring has its own place');
   // Rules of Play, Final Scoring: 1 Power Award, 2 Court and workshops, 3 Final Retirement or the consequence of failure.
-  eq(titlesOf('scoring', ctx('lion', { fate: 'yes' })), ['Count power', 'Power Award', 'The Court', 'Final Retirement', "The Crown's final retirement", 'The winner'], 'Final Scoring when the Company survives');
-  eq(titlesOf('scoring', ctx('lion', { fate: 'no' })), ['Count power', 'Power Award', 'The Court and workshops', 'Consequence of failure', 'The winner'], 'Final Scoring when the Company fails');
+  eq(titlesOf('scoring', ctx('lion', { 'final-turn': '4-6', fate: 'yes' })), ['Count power', 'Power Award', 'The Court', 'Final Retirement', "The Crown's final retirement", 'The winner'], 'Final Scoring when the Company survives');
+  eq(titlesOf('scoring', ctx('lion', { 'final-turn': '4-6', fate: 'no' })), ['Count power', 'Power Award', 'The Court and workshops', 'Consequence of failure', 'The winner'], 'Final Scoring when the Company fails');
+  eq(titlesOf('scoring', ctx('lion')), ['Count power', 'The winner'], 'Final Scoring before anything is answered');
+
+  // The Power Award: the End Game Scoring table printed on the board, read out by the owner of the game.
+  // Turns 1 to 3: 3 and 1. Turns 4 to 6: 5 and 2. Turns 7 and 8: 8 and 4.
+  (function () {
+    var board = { '1-3': [3, 1], '4-6': [5, 2], '7-8': [8, 4] }, two = { players: 'two' }, solo = { players: 'solo' };
+    var q = branchOf('scoring', 'final-turn', ctx('lion', {}, two));
+    eq([q.q, q.lead, q.turn], ['Which turn did the game end on?', 'This sets the Power Award.', false], 'Power Award: the final turn is asked, and kept for the rest of the scoring');
+    eq(q.options.map(function (o) { return o.id + ': ' + o.label; }), ['1-3: Turn 1, 2 or 3', '4-6: Turn 4, 5 or 6', '7-8: Turn 7 or 8'], 'Power Award: one choice for each row of the table on the board');
+    eq(E.branches()['final-turn'], Object.keys(board), 'Power Award: the question is known to the guide');
+    eq(stepOf('scoring', 'Count power', ctx('lion')).num + 1, stepOf('scoring', 'Power Award', ctx('lion', { 'final-turn': '1-3' })).num, 'Power Award: it is still step 2');
+    Object.keys(board).forEach(function (row) {
+      var first = board[row][0], second = board[row][1], pts = function (n) { return '*' + n + '* victory point' + (n === 1 ? '' : 's'); };
+      var a2 = stepOf('scoring', 'Power Award', ctx('lion', { 'final-turn': row }, two));
+      eq(a2.list.map(function (l) { return l.text; }), ['Most power: ' + pts(first) + '.', 'Second-most power: ' + pts(second) + '.'], 'Power Award, turns ' + row + ': first and second place, and nothing else in the list');
+      eq(a2.notes.map(function (l) { return l.text || l; }), ['A tie for the most: each tied family scores ' + second + ' instead, and nobody else scores.', 'A tie for second: nobody scores for second.'], 'Power Award, turns ' + row + ': a tie pays the lower value');
+      var a1 = stepOf('scoring', 'Power Award', ctx('lion', { 'final-turn': row }, solo));
+      eq([a1.list.map(function (l) { return l.text; }), a1.notes.length], [['Most power: ' + pts(first) + '.', 'Second-most power: nothing. In a solo game only first place scores.'], 0], 'Power Award, turns ' + row + ', solo: only first place scores');
+      // No other row's numbers show.
+      var shown = E.toText(E.view('scoring', ctx('lion', { 'final-turn': row }, two)));
+      Object.keys(board).forEach(function (other) {
+        if (other !== row) ok(shown.indexOf('Most power: ' + board[other][0] + ' victory') < 0, 'Power Award, turns ' + row + ': the row for turns ' + other + ' is not shown');
+      });
+    });
+    ok(!/victory points shown on the board/.test(E.toText(E.view('scoring', ctx('lion', {}, two)))), 'Power Award: nobody is sent to read the table on the board');
+  })();
   eq(titlesOf('scoring', ctx('lion', {}, { scenario: '1813' })).slice(0, 2), ['Firms score first', 'Special retirement'], 'Final Scoring under Deregulation starts with the firms');
   ok(/Prime Minister: 2 power/.test(body(stepOf('scoring', 'Count power', ctx('lion')))) && /bottom two spaces are worth nothing/.test(body(stepOf('scoring', 'Count power', ctx('lion')))), 'Final Scoring: how power is counted');
   ok(/window icons/.test(body(stepOf('scoring', 'The winner', ctx('lion')))), 'Final Scoring: the tie-break');
+  // Rules of Play, Final Scoring 2: workshops score 1 each only "if the Company failed".
+  eq(stepOf('scoring', 'The Court', ctx('lion', { fate: 'yes' })).list.map(function (l) { return l.text; }), [
+    'Each Company share scores the victory points shown on the Court.',
+    'Workshops score *no* victory points here. They score only when the Company fails.'
+  ], 'Final Scoring: a Company that survived scores its shares and no workshops');
+  ok(/Each workshop scores 1 victory point/.test(body(stepOf('scoring', 'The Court and workshops', ctx('lion', { fate: 'no' })))), 'Final Scoring: a Company that failed scores its workshops');
 
   // Difficulty: whatever it changes is flagged with the difficulty in force, and nothing else is.
   function flagged(stop, c) {
@@ -774,8 +871,31 @@ function titlesOf(stop, c) {
   eq(E.view('setup', {}).nodes.filter(function (n) { return n.key === 'difficulty'; })[0].options.map(function (o) { return o.diff; }), ['easy', 'normal', 'hard', 'expert'], 'difficulty: each choice carries its own colour');
 
   // The disclaimer sits at the top of Setup and nowhere else.
-  eq(E.view('setup', {}).notice.length, 2, 'setup carries the notice');
-  ok(/unofficial player aid/.test(E.view('setup', {}).notice[0]) && /they are right/.test(E.view('setup', {}).notice[1]), 'and it is the disclaimer');
+  // Attrition: fatigue and the Chairman raise the number rolled, each in a step of its own.
+  (function () {
+    var att = stepOf('london', 'Attrition', ctx('lion'));
+    eq(att.steps.length, 3, 'attrition: three numbered steps');
+    var said = att.steps.map(function (s) { return s.text; });
+    ok(/^Roll one die for each occupied office card/.test(said[0]), 'attrition 1: one die a card, and none for a vacant office');
+    eq(said[1], 'For each fatigue on the card, add 1 to the number rolled.', 'attrition 2: fatigue adds to the number rolled, and says no more');
+    ok(/Chairman/.test(said[2]) && /add 1 more to the number rolled/.test(said[2]) && !/fatigue/i.test(said[2]), 'attrition 3: the Chairman, on a step of its own');
+    ok(/<ol class="acts acts--num">(<li[^>]*>[\s\S]*?<\/li>){3}<\/ol>/.test(V.stopHTML(E.view('london', ctx('lion')), {}).split('card__title">Attrition')[1].split('</ol>')[0] + '</ol>'), 'and the page numbers the three');
+  })();
+  ok(/London Season card\. \(For example, it will never retire to the £2 space if it has already retired a pensioner this turn\.\)$/.test(stepOf('london', 'The Crown retires its pensioners', ctx('lion')).steps[2].text), 'retirement 3: the £2 prize comes with its example');
+  (function () {
+    var card = stepOf('london', "The Crown's Prestige Card", ctx('lion'));
+    eq(card.num, 6, "london: step 6 is The Crown's Prestige Card");
+    eq(card.list.map(function (l) { return l.text; }).filter(function (t) { return /Blackmail/.test(t); }), ['*Blackmail:* kept facedown. The Crown will never use it, and you may not peek at it.'], 'and the Crown never uses a blackmail card');
+  })();
+  eq(E.view('setup', {}).notice.length, 3, 'setup carries the notice');
+  ok(/unofficial player aid/.test(E.view('setup', {}).notice[0]) && /^Everything here is paraphrased from the Crown Handbook and the Rules of Play\. /.test(E.view('setup', {}).notice[1]), 'and it is the disclaimer');
+  // The Rules of Play, last page: "This game is licensed under Creative Commons license BY-NC-SA 4.0."
+  ok(/The game is licensed under \[Creative Commons BY-NC-SA 4\.0\]\(https:\/\/creativecommons\.org\/licenses\/by-nc-sa\/4\.0\/\)\.$/.test(E.view('setup', {}).notice[1]), "which names the game's licence and links to it");
+  ok(/\[John Company \(second edition\)\]\(https:\/\/wehrlegig\.com\//.test(E.view('setup', {}).notice[0]), "and the game's name links to its publisher");
+  ok(/player aid for John Company \(second edition\) <https:\/\/wehrlegig\.com\/products\/john-company-second-edition>, designed by Cole Wehrle/.test(E.toText(E.view('setup', {}))), 'in plain text a link keeps its words beside its address');
+  ok(!/disagree/.test(E.view('setup', {}).notice.join(' ')), 'which no longer says who is right');
+  ok(/Andy Moore/.test(E.view('setup', {}).notice[2]) && /\[andymoore\.dev\]\(https:\/\/andymoore\.dev\)/.test(E.view('setup', {}).notice[2]), 'and its third paragraph credits the page and links to the site for feedback');
+  ok(/\(This page was made by Andy Moore\. Send feedback through https:\/\/andymoore\.dev\.\)/.test(E.toText(E.view('setup', {}))), 'in plain text the link is its address');
   everyStop.forEach(function (id) { if (id !== 'setup') eq(E.view(id, { settings: { scenario: 'long', dereg: 'on', china: true } }).notice, [], id + ': no notice'); });
 
   // Dice: wherever a roll is read, the mark is used and the old sentence is gone.
@@ -800,6 +920,34 @@ eq(shift('bull', 2, 5), 'bull', 'shift: 5 against 2: two right, 1 failure: two l
 eq(shift('stag', 4, 2), 'bull', 'shift: 2 against 4: no right; 4 failures <= 4: one left');
 eq(shift('stag', 5, 2), 'bull', 'shift: clamps at the Bull');
 eq(E.climateShift('lion', 2, 4).moves.map(function (m) { return m.to; }), ['bear', 'peacock', 'bear', 'bear'], 'shift: the path is reported move by move');
+
+// Where the Standing alone settles the climate, whatever is rolled. Worked by hand from the four tests of the
+// handbook: at Standing 3 the rights and lefts cancel (short of the Peacock end), from Standing 3 up a Bull
+// cannot leave the left end, and at Standing 7 (6 for a Stag) the climate only ever goes left.
+(function () {
+  var want = {
+    bull: { 3: 'bull', 4: 'bull', 5: 'bull', 6: 'bull', 7: 'bull' },
+    stag: { 3: 'stag', 6: 'bull', 7: 'bull' },
+    lion: { 3: 'lion', 7: 'bull' },
+    bear: { 7: 'stag' },
+    peacock: { 7: 'lion' }
+  };
+  E.CLIMATE_IDS.forEach(function (c) {
+    var got = {};
+    for (var st = 0; st <= 7; st++) {
+      var fx = E.shiftFixed(c, st), ends = {};
+      for (var su = 0; su <= 6; su++) ends[shift(c, st, su)] = true;
+      eq(!!fx, Object.keys(ends).length === 1, 'shift: ' + c + ' at Standing ' + st + ' is settled exactly when every roll agrees');
+      if (fx) { got[st] = fx.end; eq([fx.start, fx.changed, fx.standing], [c, fx.end !== c, st], 'shift: what a settled ' + c + ' at ' + st + ' reports'); }
+    }
+    eq(got, want[c], 'shift: the Standings that settle a ' + c + ' climate without a roll');
+  });
+  var bull4 = E.shiftModel({ standing: 4, successes: 5 }, 'bull');
+  eq([bull4.fixed.end, bull4.fixed.changed, bull4.result], ['bull', false, null], 'shift: a Bull at Standing 4 stays a Bull, and a roll typed in is not looked at');
+  // Lion, Standing 4. 2 successes: no right, 4 failures <= 4: one left, to the Stag. 5 successes: two right, two left, back to the Lion.
+  eq([2, 5].map(function (su) { var m = E.shiftModel({ standing: 4, successes: su }, 'lion'); return [m.fixed, m.result.end]; }), [[null, 'stag'], [null, 'lion']], 'shift: a Lion at Standing 4 depends on the roll');
+  eq([E.shiftModel({}, 'bull').fixed, E.shiftModel({ standing: 7, applied: 'lion' }, 'lion').fixed], [null, null], 'shift: nothing is settled before the Standing is set, or after a shift has been applied');
+})();
 
 eq(E.sequence(E.defaultSettings()), ['london', 'family', 'hiring', 'chairman', 'trade', 'shipping', 'military', 'bombay', 'madras', 'bengal', 'bonuses', 'revenue', 'events', 'parliament', 'upkeep'], 'the plain turn');
 eq(E.sequence({ dereg: 'on', gg: true, china: true, difficulty: 'normal' }), ['london', 'family', 'firms', 'hiring', 'chairman', 'governor-general', 'shipping', 'military', 'bombay', 'madras', 'bengal', 'china', 'bonuses', 'revenue', 'events', 'parliament', 'upkeep'], 'the turn with everything switched on');
@@ -856,7 +1004,9 @@ eq(E.ribbon({}).map(function (g) { return g.id + ':' + g.items.length; }), ['sta
   eq(S.initial({ settings: { dereg: 'off', china: true } }).settings, Object.assign({}, S.initial().settings, { china: true }), 'old saved state without Deregulation is 1710');
   eq(S.initial({ stop: 'turn' }).stop, 'setup', 'a page saved on the old overview opens on Setup');
   eq(S.reduce(s0, { type: 'set', key: 'players', val: 'three' }).settings.players, 'two', 'a bad player count is ignored');
-  eq(S.model(S.reduce(s0, { type: 'set', key: 'players', val: 'solo' })).view.title, 'Setup for solo play', 'the page follows the player count');
+  eq(['solo', 'two'].map(function (p) {
+    return S.model(S.reduce(s0, { type: 'set', key: 'players', val: p })).view.nodes.some(function (n) { return n.title === 'The Player Button'; });
+  }), [false, true], 'the page follows the player count');
 
   // Climate shift: the dice are rolled at the table and typed in.
   var applied = run(s0, [{ type: 'shift-standing', val: 2 }, { type: 'shift-successes', val: 2 }, { type: 'shift-apply' }]);
@@ -866,6 +1016,13 @@ eq(E.ribbon({}).map(function (g) { return g.id + ':' + g.items.length; }), ['sta
   eq([big.climate, big.shift.applied, big.shift.successes], ['peacock', 'peacock', null], 'applying a shift moves the climate and clears the roll');
   eq(E.shiftModel(big.shift, big.climate).result, null, 'so the tool does not shift a second time from the new climate');
   eq(S.reduce(s0, { type: 'shift-apply' }).climate, 'lion', 'nothing to apply without a roll');
+  // A Peacock at Standing 7 becomes a Lion whatever is rolled: that is applied without a roll, and once only.
+  var sure = run(s0, [{ type: 'climate', id: 'peacock' }, { type: 'shift-standing', val: 7 }, { type: 'shift-apply' }]);
+  eq([sure.climate, sure.shift.applied, sure.shift.standing], ['lion', 'lion', 7], 'a shift the Standing settles is applied without a roll');
+  eq(S.reduce(sure, { type: 'shift-apply' }), sure, 'and is not applied a second time from the new climate');
+  var still = run(s0, [{ type: 'climate', id: 'bull' }, { type: 'shift-standing', val: 4 }]);
+  eq(S.reduce(still, { type: 'shift-apply' }), still, 'a climate that stays put has nothing to apply');
+  eq(S.reduce(run(s0, [{ type: 'shift-standing', val: 3 }, { type: 'shift-successes', val: 3 }]), { type: 'shift-apply' }).shift.applied, null, 'nor has a roll that leaves it where it was');
   eq(S.reduce(s0, { type: 'shift-roll' }), s0, 'the page rolls no dice of its own any more');
 
   var law = S.reduce(s0, { type: 'law', id: 'calico-acts' });
@@ -973,6 +1130,40 @@ if (V) (function () {
   // Setup.
   var setup = page('setup', {});
   ok(/class="notice"/.test(setup) && /unofficial player aid/.test(setup), 'setup: the disclaimer is on the page');
+  // The Crown's portrait, a print in the Georgian manner: on Setup and on no other page.
+  (function () {
+    var fig = E.view('setup', {}).figure || {};
+    eq([fig.src, fig.width, fig.height], ['img/the-crown.svg', 400, 500], 'setup: carries the portrait of the Crown');
+    ok((fig.alt || '').length > 60 && /etching/.test(fig.alt), 'the portrait: is described for those who cannot see it');
+    ok(/<header class="stop__head stop__head--plate"><div class="stop__words">/.test(setup) &&
+      /<\/div><figure class="plate"><img class="plate__img" src="img\/the-crown\.svg" width="400" height="500" alt="[^"]{60,}">/.test(setup) &&
+      /<figcaption class="plate__cap"><strong>The Crown;<\/strong> or, an Automaton of the First Quality\.<\/figcaption><\/figure><\/header>/.test(setup), 'setup: the print and its caption sit beside the title');
+    var everywhere = { scenario: 'long', dereg: 'on', china: true, gg: true };
+    E.stops(E.normalize({ settings: everywhere }).settings).forEach(function (s) {
+      if (s.id === 'setup') return;
+      eq(E.view(s.id, { settings: everywhere }).figure, null, s.id + ': no portrait');
+      ok(!/class="plate|stop__words|stop__head--plate/.test(page(s.id, { settings: everywhere })), s.id + ': and none on the page');
+    });
+    var svg = read(fig.src);
+    ok(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 400 500" width="400" height="500" role="img"/.test(svg) &&
+      /<title id="crown-t">The Crown<\/title>/.test(svg) && /<desc id="crown-d">[^<]{60,}<\/desc>/.test(svg), 'the portrait: an SVG of the stated size, titled and described');
+    ok(!/<script|<image|<foreignObject|<style|href="(?!#)|url\((?!#)|on[a-z]+=/.test(svg), 'the portrait: draws itself, with nothing run and nothing fetched from elsewhere');
+    ['svg', 'defs', 'g', 'filter', 'pattern', 'radialGradient', 'title', 'desc'].forEach(function (tag) {
+      eq((svg.match(new RegExp('<' + tag + '[ >]', 'g')) || []).length, (svg.match(new RegExp('</' + tag + '>', 'g')) || []).length, 'the portrait: every <' + tag + '> is closed');
+    });
+    (svg.match(/(?:href="#|url\(#)[\w-]+/g) || []).forEach(function (ref) {
+      var id = ref.replace(/^.*#/, '');
+      ok(svg.indexOf(' id="' + id + '"') >= 0, 'the portrait: #' + id + ' is defined');
+    });
+    ok(svg.length < 40000, 'the portrait: stays small (' + svg.length + ' bytes)');
+  })();
+  ok(/<h1 class="stop__title">Setting up the game<\/h1>/.test(setup) && !/stop__intro/.test(setup), 'setup: a fixed title and no subtitle');
+  ok(/<p>This page was made by Andy Moore\. Send feedback through <a href="https:\/\/andymoore\.dev" target="_blank" rel="noopener">andymoore\.dev<\/a>\.<\/p>/.test(setup), 'setup: the credit links to the site');
+  eq((setup.match(/<a href="[^"]+" target="_blank"/g) || []).map(function (a) { return a.split('"')[1]; }), [
+    'https://wehrlegig.com/products/john-company-second-edition', 'https://creativecommons.org/licenses/by-nc-sa/4.0/', 'https://andymoore.dev'
+  ], 'setup: the links out of the page are the game, its licence and the site');
+  ok(/licensed under <a href="https:\/\/creativecommons\.org\/licenses\/by-nc-sa\/4\.0\/" target="_blank" rel="noopener">Creative Commons BY-NC-SA 4\.0<\/a>\./.test(setup), 'setup: the licence credit is on the page');
+  eq(V.fmt('[a](javascript:alert(1)) and [b](https://x.test/?q=1&r="2")'), '[a](javascript:alert(1)) and <a href="https://x.test/?q=1&amp;r=&quot;2&quot;" target="_blank" rel="noopener">b</a>', 'a link must be http(s), and its address is escaped');
   ok(!/class="notice"/.test(page('family', {})), 'and on no other');
   ok(/data-fid="pager:next"><span class="pager__dir">Begin The Game<\/span>/.test(setup) && /href="#family"/.test(setup), 'setup: the button reads "Begin The Game" and leads to Family');
   ok(!/Solo: you alone/.test(setup), 'setup: nothing under the player count');
@@ -993,7 +1184,20 @@ if (V) (function () {
   // Parliament.
   var parl = page('parliament', { choices: { pm: 'you' } });
   ok(!/shift-roll|Roll six dice here|class="dice"/.test(parl), 'parliament: no button rolls dice');
-  ok(/data-act="shift-successes"/.test(parl), 'parliament: the roll is typed in');
+  ok(/data-act="shift-standing"/.test(parl) && !/data-act="shift-successes"|Roll six dice/.test(parl) && /Set the Company Standing/.test(parl), 'parliament: the Standing is asked before any roll');
+  var rollPage = page('parliament', { choices: { pm: 'you' }, shift: { standing: 4 } });
+  ok(/data-act="shift-successes"/.test(rollPage) && /Roll six dice/.test(rollPage), 'parliament: where the roll matters it is typed in');
+  before(rollPage, 'data-act="shift-standing"', 'Roll six dice', 'parliament: the Standing comes before the roll');
+  // A Bull at Standing 4 stays a Bull whatever is rolled, so nothing is rolled or asked.
+  var bullPage = page('parliament', { climate: 'bull', choices: { pm: 'you' }, shift: { standing: 4 } });
+  ok(/The climate stays at <strong>Bull<\/strong> in this instance\. No roll is needed\./.test(bullPage), 'parliament: a Bull at Standing 4 "stays at Bull in this instance"');
+  ok(!/data-act="shift-successes"|Roll six dice|data-act="shift-apply"|shift__moves/.test(bullPage), 'parliament: and then there is no roll, no successes to enter and nothing to apply');
+  var surePage = page('parliament', { climate: 'peacock', choices: { pm: 'crown' }, shift: { standing: 7 } });
+  ok(/The climate becomes <strong>Lion<\/strong> in this instance\. No roll is needed\./.test(surePage) && /data-act="shift-apply"[^>]*>Set the climate to Lion</.test(surePage) && !/data-act="shift-successes"/.test(surePage), 'parliament: a shift the Standing settles is offered without a roll');
+  var donePage = page('parliament', { climate: 'lion', choices: { pm: 'crown' }, shift: { standing: 7, applied: 'lion' } });
+  ok(/Done\. The climate is now <strong>Lion<\/strong>/.test(donePage) && !/data-act="shift-apply"|data-act="shift-successes"|becomes <strong>Bull/.test(donePage), 'parliament: once applied, no second shift is offered');
+  ok(/stays at Bull in this instance\. No roll is needed\./.test(E.toText(E.view('parliament', { climate: 'bull', choices: { pm: 'you' }, shift: { standing: 4 } }))) &&
+    /Roll six dice/.test(E.toText(E.view('parliament', { climate: 'lion', choices: { pm: 'you' }, shift: { standing: 4 } }))), 'parliament: the plain text says the same');
   eq((parl.match(/data-act="law"/g) || []).length, 25, 'parliament: every law can be chosen');
   var chosen = page('parliament', { choices: { pm: 'you', law: 'ship-subsidy', 'crown-money': '4' } });
   ok(/Change the law/.test(chosen) && (chosen.match(/data-act="law"/g) || []).length === 1, 'parliament: once chosen, the list folds away');
@@ -1006,6 +1210,12 @@ if (V) (function () {
   ok(/>Clear all saved decisions<\/button>/.test(panel), 'side panel: the button is "Clear all saved decisions"');
   ok(!/This game|<select|role="switch"/.test(panel + ask), 'side panel: no "This game" settings');
   ok(/data-act="reset-yes"/.test(ask) && /data-act="reset-no"/.test(ask), 'side panel: clearing asks first');
+  (function () {
+    var shapes = function (s) { return (s.match(/ d="[^"]+"| c[xy]="[^"]+"| r="[^"]+"/g) || []).join(''); };
+    var fav = read('favicon.svg'), brand = (read('index.html').match(/<svg class="brand__mark"[\s\S]*?<\/svg>/) || [''])[0], sheet = read(path.join('css', 'style.css'));
+    ok(brand && shapes(brand) === shapes(fav), 'the mark in the top bar is drawn from the same shapes as the favicon, crown and all');
+    ok(/\.brand__hept\s*\{[^}]*fill:\s*var\(--c\)/.test(sheet) && /\.brand__crown\s*\{[^}]*fill:\s*var\(--c-on\)/.test(sheet), 'and takes its colours from the climate');
+  })();
   var rib = V.ribbonHTML(E.ribbon({}), 'setup', E.sequence(E.defaultSettings()));
   ok(!/#turn"|at a glance/.test(rib) && /href="#scoring"/.test(rib), 'the ribbon has no overview page and has Final Scoring');
   ok(/href="#scoring"[^>]*data-fid="link:/.test(page('upkeep', { choices: { 'last-turn': 'yes' } })), 'upkeep: a button leads to Final Scoring');
@@ -1076,7 +1286,16 @@ var OPEN = new RegExp('<(' + TAGS + ')\\b', 'g'), CLOSE = new RegExp('</(' + TAG
 function sweepOne(st, ch, cl, shiftState) {
   var c = { climate: cl, settings: st, choices: ch, shift: shiftState };
   E.stops(st).forEach(function (s) {
-    var v = E.view(s.id, c), where = s.id + ' ' + JSON.stringify({ climate: cl, settings: st, choices: ch });
+    inspect(E.view(s.id, c), s, st, cl, s.id + ' ' + JSON.stringify({ climate: cl, settings: st, choices: ch }));
+  });
+  if (V) {
+    var rib = V.ribbonHTML(E.ribbon(c), 'chairman', E.sequence(st));
+    if (badText(rib) || badText(V.climateBarHTML(cl))) trouble('bad ribbon or climate bar');
+  }
+}
+// Everything that must hold of any page, however its questions were answered.
+function inspect(v, s, st, cl, where) {
+  {
     views++;
     var text = E.toText(v);
     if (badText(text)) trouble('bad text in ' + where);
@@ -1113,10 +1332,6 @@ function sweepOne(st, ch, cl, shiftState) {
       if (/[{}]/.test(html.replace(/<svg[\s\S]*?<\/svg>/g, ''))) trouble('a stray brace in the html of ' + where);
       if ((html.match(OPEN) || []).length !== (html.match(CLOSE) || []).length) trouble('unbalanced tags in ' + where);
     }
-  });
-  if (V) {
-    var rib = V.ribbonHTML(E.ribbon(c), 'chairman', E.sequence(st));
-    if (badText(rib) || badText(V.climateBarHTML(cl))) trouble('bad ribbon or climate bar');
   }
 }
 settingsGrid.forEach(function (st) {
@@ -1202,12 +1417,259 @@ var plans = 0;
 })();
 ok(bad === 0, 'sweep found ' + bad + ' problems');
 if (V) {
-  for (var st = 0; st <= 7; st++) for (var su = 0; su <= 6; su++) {
-    ok(!badText(V.shiftToolHTML(E.shiftModel({ standing: st, successes: su }, 'lion'))), 'shift panel renders: ' + st + '/' + su);
-  }
+  E.CLIMATE_IDS.forEach(function (cl) {
+    for (var st = 0; st <= 7; st++) for (var su = -1; su <= 6; su++) {
+      var panel = V.shiftToolHTML(E.shiftModel({ standing: st, successes: su < 0 ? null : su }, cl)), settled = !!E.shiftFixed(cl, st);
+      ok(!badText(panel), 'shift panel renders: ' + cl + ' ' + st + '/' + su);
+      eq([/data-act="shift-successes"/.test(panel), /No roll is needed/.test(panel)], [!settled, settled], 'shift panel asks for a roll only where it matters: ' + cl + ' ' + st + '/' + su);
+    }
+  });
 }
 
 // ---------------------------------------------------------------- report
+
+// ---------------------------------------------------------------- Events in India, and resolving a Deploy
+// Rules of Play p.22-23 (Deploy) and p.28-33 (events). Every way of answering the questions is walked.
+var pathsWalked = 0;
+(function () {
+  var META = E.branchMeta();
+  function titles(v) { return flat(v.nodes).filter(function (n) { return n.kind === 'step'; }).map(function (n) { return n.title; }); }
+  function said(v) { return flat(v.nodes).filter(function (n) { return n.kind === 'step'; }).map(body).join(' | '); }
+  function at(stop, choices, settings, climate) { return E.view(stop, ctx(climate || 'lion', choices, settings)); }
+  function ev(choices, settings) { return at('events', choices, settings); }
+  function asks(v) { return flat(v.nodes).filter(function (n) { return n.kind === 'branch'; }).map(function (n) { return n.id; }); }
+
+  // The seven tiles, as buttons, in the order the rules describe them.
+  var tile = branchOf('events', 'event', ctx('lion'));
+  eq(tile.options.map(function (o) { return o.label; }), ['Turmoil', 'Windfall', 'Shuffle', 'Leader', 'Peace', 'Crisis', 'Foreign Invasion'], 'events: a button for each of the seven tiles');
+  eq([tile.q, tile.selected, tile.nodes.length], ['Which event tile was flipped?', null, 0], 'events: nothing is shown until a tile is chosen');
+  eq(titles(ev({})), ['Storms', 'Flip the event tiles'], 'events: storms, the flip, then the question');
+  ok(/happen where the Elephant stands/.test(said(ev({}))), 'events: where an event happens is said before the tiles');
+
+  // Every answer under a tile lasts one turn, and is dropped when the tile is chosen again.
+  var under = META.event.clears;
+  ok(under.length >= 12 && under.every(function (id) { return /^ev-/.test(id) && META[id].turn; }), 'events: every question under a tile is a one-turn answer');
+  eq(Object.keys(META).filter(function (id) { return /^ev-/.test(id); }).sort(), under.slice().sort(), 'events: choosing a tile clears every question beneath it');
+  ok(META.event.turn && META['ev-def'].clears.indexOf('ev-unrest') >= 0 && META['ev-def'].clears.indexOf('ev-march') >= 0, 'events: answering a question again clears what hangs from it');
+  (function () {
+    var s = S.reduce(S.initial(null), { type: 'go', id: 'events' });
+    [['event', 'crisis'], ['ev-crisis', 'company-invasion'], ['ev-def', 'no'], ['ev-close', 'yes'], ['ev-unrest', 'yes'], ['ev-def-more', 'no']].forEach(function (a) {
+      s = S.reduce(s, { type: 'branch', id: a[0], val: a[1] });
+    });
+    eq(Object.keys(s.choices).filter(function (k) { return /^ev/.test(k); }).length, 6, 'events: a tile is answered step by step');
+    var again = S.reduce(s, { type: 'branch', id: 'event', val: 'crisis' });
+    eq(Object.keys(again.choices).filter(function (k) { return /^ev/.test(k); }), ['event'], 'events: choosing the same tile again starts it afresh');
+    var other = S.reduce(s, { type: 'branch', id: 'event', val: 'peace' });
+    eq(Object.keys(other.choices).filter(function (k) { return /^ev/.test(k); }), ['event'], 'events: choosing another tile starts afresh too');
+    var next = S.reduce(s, { type: 'branch', id: 'ev-def-more', val: 'yes' });
+    eq([next.choices['ev-def'], next.choices['ev-unrest'], next.choices['ev-close']], ['no', 'yes', 'yes'], 'events: answering for the next region keeps what was settled above it');
+    var newTurn = S.reduce(S.reduce(S.reduce(s, { type: 'go', id: 'upkeep' }), { type: 'go', id: 'london' }), { type: 'go', id: 'events' });
+    eq(Object.keys(newTurn.choices).filter(function (k) { return /^ev/.test(k); }), [], 'events: a new turn starts with no tile chosen');
+  })();
+
+  // Turmoil, Windfall, Shuffle.
+  eq(asks(ev({ event: 'turmoil' })), ['event', 'ev-turmoil'], 'turmoil: asks whether the region has an open order');
+  eq(titles(ev({ event: 'turmoil', 'ev-turmoil': 'yes' })).slice(2), ['Close an order'], 'turmoil: an open order is closed');
+  ok(/Close the northernmost open order in that region\..*writer.*owner's supply.*filled-order token/.test(said(ev({ event: 'turmoil', 'ev-turmoil': 'yes' }))), 'turmoil: the northernmost order, and what becomes of a writer on it');
+  eq(titles(ev({ event: 'turmoil', 'ev-turmoil': 'no' })).slice(2), ['Cascade'], 'turmoil: with every order closed it Cascades');
+  ok(/connected to an order of that region.*northernmost open order of its region instead.*Cascades in turn.*only once for each event tile/.test(said(ev({ event: 'turmoil', 'ev-turmoil': 'no' }))), 'cascade: the four rules of a Cascade');
+  eq([titles(ev({ event: 'windfall' })).slice(2), /shares a border.*£1 from the bank for each of its writers on an order/.test(said(ev({ event: 'windfall' })))], [['Windfall'], true], 'windfall: £1 a writer, here and next door');
+  eq(titles(ev({ event: 'shuffle', 'ev-march': 'dominated' })).slice(2), ["The Elephant's March", 'Place the Elephant', 'Shuffle the tiles'], 'shuffle: the Elephant marches before the tiles are shuffled');
+  ok(/If the draw stack is empty, shuffle first/.test(said(ev({ event: 'shuffle' }))), 'shuffle: an empty draw stack turns the order round');
+
+  // The Elephant's March: three kinds of region.
+  eq(['company', 'dominated', 'sovereign'].map(function (k) { return body(stepOf('events', 'Place the Elephant', ctx('lion', { event: 'shuffle', 'ev-march': k }))).trim().split('.')[0]; }), [
+    'Put it in the centre of the region',
+    'Put it on the border with the region that dominates it, facing that region',
+    'Put it on the border of that region that matches the shape on the event tile: circle, triangle or square'
+  ], "the Elephant's March: where it stands in each kind of region");
+  ok(/first region clockwise.*Elephant redirect arrow.*pointing at the empire's capital/.test(said(ev({ event: 'shuffle', 'ev-march': 'sovereign' }))), "the Elephant's March: an empire's own regions are passed over");
+
+  // Leader.
+  eq(branchOf('events', 'ev-leader', ctx('lion', { event: 'leader' })).options.map(function (o) { return o.id; }), ['company', 'dominated', 'sovereign'], 'leader: asks what kind of region is on top of the stack');
+  eq([titles(ev({ event: 'leader', 'ev-leader': 'sovereign' })).slice(2), said(ev({ event: 'leader', 'ev-leader': 'sovereign' })).indexOf('Add one tower level to that region.') >= 0], [['A Leader rises'], true], 'leader: a sovereign region grows');
+  ['yes', 'no'].forEach(function (won) {
+    var v = ev({ event: 'leader', 'ev-leader': 'dominated', 'ev-reb': won, 'ev-close': 'yes' });
+    ok(titles(v).indexOf("The Elephant's March") < 0 && asks(v).indexOf('ev-march') < 0, 'leader: a Rebellion it starts does not move the Elephant (' + won + ')');
+  });
+  ok(/No other region of the empire counts/.test(said(ev({ event: 'leader', 'ev-leader': 'dominated' }))), 'rebellion: only the two regions are compared');
+  eq(titles(ev({ event: 'leader', 'ev-leader': 'dominated', 'ev-reb': 'yes', 'ev-close': 'yes' })).slice(2), ['Compare strengths', 'The Rebellion succeeds', 'Close its orders'], 'rebellion: a region that breaks free closes its orders');
+  ok(/Remove one tower level from the capital/.test(said(ev({ event: 'leader', 'ev-leader': 'dominated', 'ev-reb': 'no' }))), 'rebellion: one that fails costs the capital a tower level');
+
+  // Peace.
+  ['border', 'inside'].forEach(function (w) {
+    var v = ev({ event: 'peace', 'ev-peace': w });
+    eq(titles(v).slice(2), ['Peace', "The Elephant's March"], 'peace (' + w + '): its effect, then the march');
+    eq(asks(v).slice(-1), ['ev-march'], 'peace (' + w + '): and the Elephant is placed');
+  });
+  ok(/connected through the border.*one tower level to each region touching the Elephant that the Company does not control/.test(said(ev({ event: 'peace', 'ev-peace': 'border' }))), 'peace on a border: orders open and towers rise');
+  ok(/Open every order in that region.*Remove all unrest/.test(said(ev({ event: 'peace', 'ev-peace': 'inside' }))), 'peace inside a Company region: orders open and unrest goes');
+
+  // Crisis between regions the Company does not control.
+  eq(branchOf('events', 'ev-crisis', ctx('lion', { event: 'crisis' })).options.map(function (o) { return o.label; }), ['Invasion', 'Invasion of the Company', 'Rebellion', 'Rebellion against the Company'], 'crisis: asks what the Elephant shows');
+  (function () {
+    var won = ev({ event: 'crisis', 'ev-crisis': 'invasion', 'ev-inv': 'yes' }), lost = ev({ event: 'crisis', 'ev-crisis': 'invasion', 'ev-inv': 'no' });
+    eq(titles(won).slice(2), ['Compare strengths', 'The Invasion succeeds', "The Elephant's March"], 'invasion won: flags, then the march');
+    ok(/Imperial Ambitions/.test(said(won)) && asks(won).indexOf('ev-march') < 0, 'invasion won: the Elephant goes to the winner, with nothing to ask');
+    ok(/Shattered Empire.*New Empire.*If none is left, no empire forms/.test(said(won)), 'invasion won: shattered and new empires');
+    eq(titles(lost).slice(2), ['Compare strengths', 'The Invasion fails', "The Elephant's March"], 'invasion lost: a tower level, then the march');
+    ok(/Remove one tower level from the attacker/.test(said(lost)) && asks(lost).indexOf('ev-march') >= 0 && !/Imperial/.test(said(lost)), 'invasion lost: the Elephant goes to the top of the stack');
+    var reb = ev({ event: 'crisis', 'ev-crisis': 'rebellion', 'ev-reb': 'yes', 'ev-close': 'no' });
+    eq(titles(reb).slice(2), ['Compare strengths', 'The Rebellion succeeds', 'Cascade', "The Elephant's March"], 'crisis rebellion: closes orders or cascades, then the march');
+  })();
+
+  // An attack on a Company-controlled region, whichever tile brought it.
+  var ATTACKS = [
+    { name: 'crisis invasion', base: { event: 'crisis', 'ev-crisis': 'company-invasion' }, strength: 3, word: /attacker's tower levels.*number on the tile.*each unrest in the region attacked/ },
+    { name: 'crisis rebellion', base: { event: 'crisis', 'ev-crisis': 'company-rebellion' }, strength: 2, word: /number on the tile.*each unrest in the region/ },
+    { name: 'leader', base: { event: 'leader', 'ev-leader': 'company' }, strength: 2, word: /number on the tile.*each unrest in the region/ },
+    { name: 'foreign invasion', base: { event: 'foreign', 'ev-foreign': 'yes' }, strength: 2, word: /die rolled for this Invasion.*each unrest in the region/ }
+  ];
+  ATTACKS.forEach(function (a) {
+    function with_(more) { return Object.assign({}, a.base, more); }
+    var open = ev(a.base), crisis = /crisis/.test(a.name);
+    var st = stepOf('events', 'Strength of the attack', ctx('lion', a.base));
+    eq([st.list.length, a.word.test(body(st))], [a.strength, true], a.name + ' on the Company: how strong the attack is');
+    eq(titles(open).slice(a.name === 'foreign invasion' ? 3 : 2), ['Strength of the attack', 'Mount a defence', 'If the Crown commands that Army'], a.name + ' on the Company: strength, defence, and the Crown as Commander');
+    ok(/Military Affairs chooses the pieces\. With neither, the Chairman does/.test(said(open)) && /local alliance is worth the number printed on it/.test(said(open)), a.name + ': who defends, and with what');
+    eq(stepOf('events', 'If the Crown commands that Army', ctx('lion', a.base)).who, 'crown', a.name + ': the Handbook line is a Crown card');
+    eq([body(stepOf('events', 'If the Crown commands that Army', ctx('lion', a.base, { players: 'two' }))), body(stepOf('events', 'If the Crown commands that Army', ctx('lion', a.base, { players: 'solo' })))],
+      ['The player holding the Button chooses which pieces of that Army are exhausted.', 'You choose which pieces of that Army are exhausted.'], a.name + ': who chooses the pieces of a Crown Commander');
+
+    var held = ev(with_({ 'ev-def': 'yes' })), fell = ev(with_({ 'ev-def': 'no' }));
+    var heldStep = stepOf('events', 'The attack fails', ctx('lion', with_({ 'ev-def': 'yes' })));
+    eq(texts(heldStep.list), ['Remove all unrest from the region.', 'Its Commander takes a trophy.'].concat(a.name === 'crisis invasion' ? ['Remove one tower level from the attacking region, if it has one.'] : []), a.name + ' held: unrest goes and a trophy is won');
+    var loss = stepOf('events', 'The region is lost', ctx('lion', with_({ 'ev-def': 'no' })));
+    eq(loss.steps.map(function (l) { return l.text.match(/^\*([^*]+)\*/)[1]; }), ["Tarnish the Commander's name.", 'Officer rout.', 'Governor eliminated.', 'Restore local authority.', 'Company humiliation.'], a.name + ' fell: the five steps of Region Loss');
+    eq(stepOf('events', 'The region is lost', ctx('lion', with_({ 'ev-def': 'no' }), { scenario: '1813', gg: true })).steps.length, 4, a.name + ' fell: no Governor to eliminate under the Governor General');
+    ok(/half of its trophies, rounded up/.test(body(loss)) && /Each 6 removes the officer/.test(body(loss)) && /loot side facedown/.test(body(loss)) && /The first loss costs 1, the second 2 more/.test(body(loss)), a.name + ' fell: trophies, the rout, the token and the Standing');
+    ok(a.name === 'foreign invasion' ? /half the die rolled for the Invasion, rounded down/.test(body(loss)) : /dome back in the region with one tower level/.test(body(loss)), a.name + ' fell: the dome that goes back');
+    eq(titles(fell).indexOf('The empire grows') >= 0, a.name === 'crisis invasion', a.name + ' fell: only an Invasion Crisis plants a flag');
+    ok(asks(fell).indexOf('ev-close') >= 0 && /Does the lost region have an open order/.test(JSON.stringify(fell.nodes)), a.name + ' fell: its orders close');
+    [held, fell].forEach(function (v, i) { ok(asks(v).indexOf('ev-unrest') >= 0, a.name + (i ? ' fell' : ' held') + ': then unrest elsewhere is asked about'); });
+
+    // Unrest in the Company's other regions.
+    var more = ev(with_({ 'ev-def': 'yes', 'ev-unrest': 'yes' }));
+    ok(/Bombay, then Madras, then Bengal.*number of unrest in that region/.test(said(more)), a.name + ': the other Rebellions, in order, at the strength of their unrest');
+    eq(titles(ev(with_({ 'ev-def': 'yes', 'ev-unrest': 'yes', 'ev-def-more': 'no' }))).filter(function (t) { return t === 'The region is lost'; }).length, 1, a.name + ': one of them can be lost too');
+    eq(titles(ev(with_({ 'ev-def': 'no', 'ev-unrest': 'yes', 'ev-def-more': 'no' }))).filter(function (t) { return t === 'The region is lost' || t === 'The empire grows'; }).length, a.name === 'crisis invasion' ? 3 : 2, a.name + ': a second loss is a Rebellion, with no flag');
+    eq(titles(ev(with_({ 'ev-def': 'yes', 'ev-unrest': 'no' }))).indexOf('A Rebellion in each of them'), -1, a.name + ': no unrest elsewhere, nothing more to defend');
+
+    // The Elephant afterwards.
+    if (crisis) {
+      ok(asks(held).indexOf('ev-march') >= 0 && titles(held).indexOf("The Elephant's March") >= 0, a.name + ' held: the Elephant marches');
+      eq([/Imperial Ambitions/.test(said(fell)), asks(fell).indexOf('ev-march') >= 0], a.name === 'crisis invasion' ? [true, false] : [false, true], a.name + ' fell: where the Elephant goes');
+    } else {
+      ok(titles(held).indexOf("The Elephant's March") < 0 && asks(held).indexOf('ev-redirect') < 0, a.name + ' held: the Elephant does not move');
+      ok(asks(fell).indexOf('ev-redirect') >= 0 && titles(fell).indexOf("The Elephant's March") < 0, a.name + ' fell: asks whether the Elephant stood there');
+      var yes = ev(with_({ 'ev-def': 'no', 'ev-redirect': 'yes', 'ev-march': 'sovereign' })), no = ev(with_({ 'ev-def': 'no', 'ev-redirect': 'no' }));
+      ok(titles(yes).indexOf("The Elephant's March") >= 0 && titles(no).indexOf('The Elephant stays') >= 0, a.name + ' fell: it marches only if it stood inside');
+      eq(/marked with the circle/.test(said(yes)), a.name === 'foreign invasion', a.name + ' fell: a Foreign Invasion uses the circle');
+    }
+  });
+
+  // Foreign Invasion against a region the Company does not control.
+  ok(/West Indian to Bombay, South Indian to Madras, East Indian to Bengal.*no storm brings one Invasion.*roll a die\. That is its strength/.test(said(ev({ event: 'foreign' }))), 'foreign invasion: where it lands and how strong it is');
+  eq(titles(ev({ event: 'foreign', 'ev-foreign': 'no', 'ev-foreign-won': 'yes', 'ev-close': 'yes' })).slice(3), ['Compare strengths', 'The region falls', 'Close its orders'], 'foreign invasion won: the region falls and its orders close');
+  ok(/Set its tower to half the die rolled, rounded down/.test(said(ev({ event: 'foreign', 'ev-foreign': 'no', 'ev-foreign-won': 'yes' }))), 'foreign invasion won: half the die');
+  eq(titles(ev({ event: 'foreign', 'ev-foreign': 'no', 'ev-foreign-won': 'no' })).slice(3), ['Compare strengths', 'The Invasion fails'], 'foreign invasion lost: nothing changes');
+
+  // Resolving a Deploy, on each Presidency page, for either Commander.
+  ['bombay', 'madras', 'bengal'].forEach(function (id) {
+    ['crown', 'you'].forEach(function (who) {
+      function c(more, settings, cl) {
+        var ch = { }; ch['pres-' + id] = 'you'; ch['gov-' + id] = 'none'; ch['cmd-' + id] = who; ch['army-' + id] = '3';
+        Object.keys(more || {}).forEach(function (k) { ch[k.replace('*', id)] = more[k]; });
+        return at(id, ch, settings, cl);
+      }
+      var tag = id + ', ' + who + ' Commander: ';
+      var q = flat(c().nodes).filter(function (n) { return n.kind === 'branch' && n.id === 'dep-' + id; })[0];
+      eq([q.q, q.options.map(function (o) { return o.label; }), q.lead], ['Resolving a Deploy: what kind of region is the target?', ['Not Company-controlled', 'Company-controlled'], 'Choose again for each Deploy.'], tag + 'the Deploy is resolved on the page');
+      eq(titles(c()).filter(function (t) { return /Deploy check|losses|loot/.test(t); }), [], tag + 'nothing of it shows until the target is named');
+      var order = titles(c({ 'dep-*': 'outside' }));
+      if (who === 'crown') ok(order.indexOf('Muster and roll') < order.indexOf('The Deploy check') && order.indexOf('The Deploy check') < order.indexOf('Deploy again?'), tag + 'it sits between the roll and "Deploy again?"');
+      else ok(order.indexOf('Deploy') < order.indexOf('The Deploy check'), tag + 'it follows the Deploy step');
+      var roll = flat(c({ 'dep-*': 'outside' }).nodes).filter(function (n) { return n.kind === 'branch' && n.id === 'dep-roll-' + id; })[0];
+      eq(roll.options.map(function (o) { return o.label; }), ['{1-2} Success', '{3-4} Failure', '{5-6} Catastrophic failure'], tag + 'the three results of a check, with their dice');
+      ok(/tower levels, plus those of every other region in its empire/.test(said(c({ 'dep-*': 'outside' }))), tag + 'a region outside the Company takes dice away');
+      ok(/takes no dice away.*only while it has a closed order or unrest/.test(said(c({ 'dep-*': 'inside' }))), tag + 'a Company region takes none, and must need the Army');
+
+      function after(target, result, settings) {
+        var t = titles(c({ 'dep-*': target, 'dep-roll-*': result }, settings));
+        return t.slice(t.indexOf('The Deploy check') + 1, who === 'crown' ? t.indexOf('Deploy again?') : t.indexOf('Trade'));
+      }
+      eq(after('outside', 'success'), ['Check for losses', 'Divide the loot', 'Take trophies', 'Impose order', 'Form a Governorship'], tag + 'a success outside the Company');
+      eq(after('inside', 'success'), ['Check for losses', 'Divide the loot', 'Impose order'], tag + 'a success inside it: no trophies, no new Governorship');
+      ['outside', 'inside'].forEach(function (t) {
+        eq(after(t, 'failure'), ['Check for losses', 'The Deploy fails'], tag + 'a failure (' + t + ')');
+        eq(after(t, 'catastrophe'), ['Check for losses', 'Catastrophic failure'], tag + 'a catastrophic failure (' + t + ')');
+      });
+      var won = c({ 'dep-*': 'outside', 'dep-roll-*': 'success' }), text = said(won);
+      ok(/£4 for each tower level.*loot token if the token is faceup.*Loot minimum.*Commander's share.*Going clockwise.*£1 for each regiment and each local alliance.*go round again/.test(text), tag + 'how the loot is divided');
+      ok(/one trophy for each tower level.*Remove the tower and the dome.*capital, remove every flag/.test(text), tag + 'trophies, and the tower comes down');
+      ok(/loot token to the space above the President's box.*Governor overlay.*Governor card from the unused offices/.test(text) && /Elephant stood in that region facing another/.test(text), tag + 'the new Governorship, and the Elephant');
+      var gg = c({ 'dep-*': 'outside', 'dep-roll-*': 'success' }, { scenario: '1813', gg: true });
+      eq([stepOf(id, 'Form a Governorship', ctx('lion', (function () { var ch = {}; ch['pres-' + id] = 'you'; ch['cmd-' + id] = who; ch['army-' + id] = '3'; ch['dep-' + id] = 'outside'; ch['dep-roll-' + id] = 'success'; return ch; })(), { scenario: '1813', gg: true })).steps.length, /Governor card/.test(said(gg))], [2, false], tag + 'no Governor card under the Governor General');
+      var inside = said(c({ 'dep-*': 'inside', 'dep-roll-*': 'success' }));
+      ok(/the loot is the minimum: £1 for each officer used that survived, plus £1/.test(inside) && /Remove all unrest from it/.test(inside) && !/trophy/.test(inside.split('Check for losses')[1]), tag + 'inside the Company the loot is the minimum, and unrest goes');
+      ok(/Each family rolls a die for each of its officers exhausted in this Deploy\. Regiments are never rolled for\..*For each 6/.test(text), tag + 'losses are checked');
+      var cat = said(c({ 'dep-*': 'outside', 'dep-roll-*': 'catastrophe' }));
+      ok(/half of its trophies, rounded up.*goes back to its family's supply.*no more actions this turn/.test(cat), tag + 'a catastrophic failure costs trophies and the Commander');
+      eq(/You may try again/.test(said(c({ 'dep-*': 'outside', 'dep-roll-*': 'failure' }))), who === 'you', tag + 'only a human Commander is told it may try again');
+    });
+    // One-turn answers that start afresh with each Deploy.
+    ok(META['dep-' + id].turn && META['dep-roll-' + id].turn, id + ': the Deploy answers last one turn');
+    eq(META['dep-' + id].clears, ['dep-roll-' + id], id + ': naming the target again clears the result');
+    var s = S.reduce(S.initial(null), { type: 'go', id: id });
+    s = S.reduce(S.reduce(s, { type: 'branch', id: 'dep-' + id, val: 'outside' }), { type: 'branch', id: 'dep-roll-' + id, val: 'success' });
+    eq([S.reduce(s, { type: 'branch', id: 'dep-' + id, val: 'outside' }).choices['dep-roll-' + id], S.reduce(s, { type: 'branch', id: 'cmd-' + id, val: 'crown' }).choices['dep-roll-' + id]], [undefined, 'success'], id + ': the next Deploy starts with no result; who commands does not clear it');
+  });
+  ok(!E.branchMeta()['cmd-bombay'].clears.length && !E.branchMeta()['pres-bombay'].clears.length && !E.branchMeta().chairman.clears.length, 'office holders clear nothing: only questions marked fresh do');
+
+  // Every way through: each page is sound however the questions are answered.
+  var seen = {};
+  [{ players: 'two' }, { players: 'solo' }, { players: 'two', scenario: '1813', gg: true }].forEach(function (given) {
+    var st = E.normalize({ settings: given }).settings;
+    var n = E.everyPath('events', { climate: 'lion', settings: st, choices: {} }, function (v, ch) {
+      inspect(v, { id: 'events' }, st, 'lion', 'events ' + JSON.stringify(ch));
+      var all = flat(v.nodes);
+      if (all.some(function (x) { return x.kind === 'branch' && (x.again || !x.selected); })) trouble('events: a question left open or asked twice in ' + JSON.stringify(ch));
+      // Whatever is chosen, the page ends on something to do, and a Crisis or Peace always ends by moving the Elephant.
+      var last = titles(v).slice(-1)[0];
+      if ((ch.event === 'peace' || ch.event === 'crisis') && !/Elephant/.test(last)) trouble('events: ' + ch.event + ' did not end with the Elephant in ' + JSON.stringify(ch));
+      seen[ch.event] = (seen[ch.event] || 0) + 1;
+    });
+    pathsWalked += n;
+    // Turmoil 2, Windfall 1, Shuffle 3, Leader 40, Peace 6, Crisis 69, Foreign Invasion 39.
+    eq(n, 160, 'events: every way through the page is walked (' + JSON.stringify(given) + ')');
+  });
+  eq(Object.keys(seen).sort(), ['crisis', 'foreign', 'leader', 'peace', 'shuffle', 'turmoil', 'windfall'], 'events: every tile was walked to its end');
+  ['bombay', 'madras', 'bengal'].forEach(function (id) {
+    [{ players: 'two' }, { players: 'solo' }].forEach(function (given) {
+      var st = E.normalize({ settings: given }).settings;
+      ['bull', 'lion', 'peacock'].forEach(function (cl) {
+        pathsWalked += E.everyPath(id, { climate: cl, settings: st, choices: {} }, function (v, ch) {
+          inspect(v, { id: id }, st, cl, id + ' ' + JSON.stringify(ch));
+        });
+      });
+    });
+  });
+  ok(pathsWalked > 3000, 'every way through the Presidency pages is walked');
+  eq(E.everyPath('events', { choices: { event: 'windfall' } }), 1, 'everyPath: a page with nothing left to ask is one path');
+  eq(E.everyPath('events', {}, null, 5), 5, 'everyPath: a limit stops the walk');
+
+  // On the page: buttons for the tiles, dice on the Deploy results.
+  if (V) {
+    var html = V.stopHTML(ev({ event: 'crisis' }), {});
+    eq((html.split('Which event tile was flipped?')[1].split('</div>')[0].match(/<button/g) || []).length, 7, 'events page: seven tile buttons');
+    ok(/data-act="branch" data-arg="event" data-val="foreign"[^>]*>Foreign Invasion<\/button>/.test(html) && /aria-pressed="true" data-act="branch" data-arg="event" data-val="crisis"/.test(html), 'events page: the chosen tile is pressed');
+    var dep = V.stopHTML(at('bombay', { 'cmd-bombay': 'you', 'dep-bombay': 'inside' }), {});
+    var btn = dep.match(/<button[^>]*data-arg="dep-roll-bombay" data-val="success"[^>]*>([\s\S]*?)<\/button>/);
+    ok(btn && /roll--ok/.test(btn[1]) && / Success$/.test(btn[1]) && dep.indexOf('{1-2}') < 0, 'deploy: the results are buttons that carry their dice');
+    ok(/roll--warn[\s\S]*Failure<\/button>/.test(dep) && /roll--crit[\s\S]*Catastrophic failure<\/button>/.test(dep), 'deploy: failure and catastrophe have theirs');
+    ok(E.toText(at('bombay', { 'cmd-bombay': 'you', 'dep-bombay': 'inside', 'dep-roll-bombay': 'failure' })).indexOf('[1-2] Success / [[3-4] Failure] / [5-6] Catastrophic failure') >= 0, 'deploy: the plain text names the dice too');
+  }
+})();
 
 var quiet = process.argv.indexOf('--quiet') >= 0;
 if (failures.length) {
@@ -1219,6 +1681,7 @@ if (!quiet) {
   console.log('ok    ' + passed + ' checks passed');
   console.log('      ' + views + ' views built: ' + settingsGrid.length + ' games x ' + answerSets.length + ' answer sets and ' + smallGrid.length + ' games x ' + extraSets.length +
     ' more, each in 5 climates' + (V ? ' and rendered to HTML' : ' (render.js not present yet: HTML not checked)'));
+  console.log('      ' + pathsWalked + ' ways through Events in India and the Presidency pages walked to the end');
   console.log('      ' + votes + ' votes in Parliament and ' + plans + ' runs of the Family phase walked');
 }
 process.exit(0);

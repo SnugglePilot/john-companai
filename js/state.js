@@ -13,7 +13,7 @@
  *   { type: 'toggle', key }                flip a yes/no table setting
  *   { type: 'shift-standing', val }        climate shift: Company Standing, 0 to 7
  *   { type: 'shift-successes', val }       climate shift: successes rolled, 0 to 6
- *   { type: 'shift-apply' }                climate shift: move the climate to the result
+ *   { type: 'shift-apply' }                climate shift: move the climate to the result (of the roll, or of the Standing alone)
  *   { type: 'law', id }                    pick the law on the table (again to clear)
  *   { type: 'law-answer', val }            'yes' or 'no' to that law's question
  *   { type: 'reset' }                      clear every saved decision and go back to Setup
@@ -151,14 +151,16 @@
         n.shift.successes = int(a.val, 0, 6);
         n.shift.applied = null;
         return n;
-      case 'shift-apply':
-        if (n.shift.standing !== null && n.shift.successes !== null) {
-          var end = E.climateShift(n.climate, n.shift.standing, n.shift.successes).end;
-          n.climate = end;
+      case 'shift-apply': {
+        // The roll typed in, or the Standing alone where it settles the climate whatever is rolled.
+        var sm = E.shiftModel(n.shift, n.climate), out = sm.fixed || sm.result;
+        if (out && out.changed) {
+          n.climate = out.end;
           n.shift = emptyShift(n.shift.standing);
-          n.shift.applied = end;
+          n.shift.applied = out.end;
         }
         return n;
+      }
       case 'law': {
         var law = E.findLaw(a.id);
         answer(n, 'law', !law || law.id === n.choices.law ? '' : law.id);

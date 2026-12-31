@@ -42,9 +42,15 @@
   }
 
   // Escapes, then turns *bold* into <strong> and {1-2} into dice.
+  // *bold*, a roll such as {1-2}, and [words](https://...) for a link out of the page.
   function fmt(s) {
     return esc(s).replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
       .replace(/\{(1-2|3-4|5-6|5\+)\}/g, function (all, key) { return rollHTML(key); });
+  }
+  // The words on a button. A roll such as {1-2} is drawn as dice; nothing else is interpreted.
+  function labelHTML(s) {
+    return esc(s).replace(/\{(1-2|3-4|5-6|5\+)\}/g, function (all, key) { return rollHTML(key); });
   }
   function climateName(id) {
     for (var i = 0; i < CLIMATES.length; i++) if (CLIMATES[i].id === id) return CLIMATES[i].name;
@@ -215,7 +221,7 @@
       var val = o.id !== undefined ? o.id : o.value;
       h += '<button type="button" class="seg__opt' + (o.selected ? ' is-on' : '') + '" aria-pressed="' + !!o.selected + '"' +
         (o.diff ? ' data-diff="' + esc(o.diff) + '"' : '') +
-        ' data-act="' + act + '" data-arg="' + esc(arg) + '" data-val="' + esc(val) + '" data-fid="' + esc(fidBase + ':' + val) + '">' + esc(o.label) + '</button>';
+        ' data-act="' + act + '" data-arg="' + esc(arg) + '" data-val="' + esc(val) + '" data-fid="' + esc(fidBase + ':' + val) + '">' + labelHTML(o.label) + '</button>';
     });
     h += '</div>';
     return h;
@@ -223,6 +229,13 @@
 
   // What tells you how to answer comes before the options; what follows from the answer comes after.
   function branchHTML(n, view) {
+    // A question already asked further up the page is not asked again: once answered, only the steps
+    // that follow are drawn here; until then, a line says where to answer it.
+    if (n.again) {
+      if (n.selected) return n.nodes.length ? '<div class="arm arm--' + esc(n.selected) + '">' + nodesHTML(n.nodes, view) + '</div>' : '';
+      return '<section class="node branch branch--echo" data-nid="' + esc(n.nid) + '">' + mark(n, 'dot') +
+        '<div class="branch__body"><p class="branch__q">' + esc(n.q) + '</p><p class="branch__hint">' + fmt(n.wait) + '</p></div></section>';
+    }
     var qid = 'q-' + n.nid.replace(/[^a-z0-9]+/gi, '-');
     var h = '<section class="node branch' + (n.echo ? ' branch--echo' : '') + (n.selected ? ' is-answered' : '') + '" data-nid="' + esc(n.nid) + '">';
     h += mark(n, 'q');
@@ -270,10 +283,24 @@
     return h;
   }
 
+  // The Standing is asked first. Where it settles the climate whatever is rolled, the roll is not asked for at all.
   function shiftToolHTML(m) {
-    var h = '<p class="card__text">' + fmt('Roll six dice. Each {1-2} is a success. Everything else counts as a failure.') + '</p>';
-    h += '<div class="field"><p class="field__label" id="shift-standing">Company Standing <span class="field__hint">its space counted from the left, with Company Failure as 0</span></p>' +
+    var apply = function (end) {
+      return '<button type="button" class="btn btn--primary" data-act="shift-apply" data-fid="shift-apply">Set the climate to ' + esc(climateName(end)) + '</button>';
+    };
+    var h = '<div class="field"><p class="field__label" id="shift-standing">Company Standing <span class="field__hint">its space counted from the left, with Company Failure as 0</span></p>' +
       numSeg(0, 7, m.standing, 'shift-standing', 'shift-standing', 'shift-standing') + '</div>';
+    if (m.applied) {
+      return h + '<p class="shift__end" role="status">' + hept(m.applied, 'hept--sm') + '<span>Done. The climate is now <strong>' + esc(climateName(m.applied)) + '</strong>. Move the marker on the Crown board to match.</span></p>';
+    }
+    if (m.standing === null) {
+      return h + '<p class="note">Set the Company Standing to see whether the climate can shift.</p>';
+    }
+    if (m.fixed) {
+      return h + '<div class="shift"><p class="shift__end">' + hept(m.fixed.end, 'hept--sm') + '<span>The climate ' + (m.fixed.changed ? 'becomes' : 'stays at') +
+        ' <strong>' + esc(climateName(m.fixed.end)) + '</strong> in this instance. No roll is needed.</span></p>' + (m.fixed.changed ? apply(m.fixed.end) : '') + '</div>';
+    }
+    h += '<p class="card__text">' + fmt('Roll six dice. Each {1-2} is a success. Everything else counts as a failure.') + '</p>';
     h += '<div class="field"><p class="field__label" id="shift-successes">Successes rolled</p>' +
       numSeg(0, 6, m.successes, 'shift-successes', 'shift-successes', 'shift-successes') + '</div>';
     if (m.result) {
@@ -285,16 +312,13 @@
       });
       h += '</ol>';
       if (r.changed) {
-        h += '<p class="shift__end">' + hept(r.end, 'hept--sm') + '<span>The climate becomes <strong>' + esc(climateName(r.end)) + '</strong>.</span></p>' +
-          '<button type="button" class="btn btn--primary" data-act="shift-apply" data-fid="shift-apply">Set the climate to ' + esc(climateName(r.end)) + '</button>';
+        h += '<p class="shift__end">' + hept(r.end, 'hept--sm') + '<span>The climate becomes <strong>' + esc(climateName(r.end)) + '</strong>.</span></p>' + apply(r.end);
       } else {
         h += '<p class="shift__end">' + hept(r.end, 'hept--sm') + '<span>The climate stays at <strong>' + esc(climateName(r.end)) + '</strong>.</span></p>';
       }
       h += '</div>';
-    } else if (m.applied) {
-      h += '<p class="shift__end" role="status">' + hept(m.applied, 'hept--sm') + '<span>Done. The climate is now <strong>' + esc(climateName(m.applied)) + '</strong>. Move the marker on the Crown board to match.</span></p>';
     } else {
-      h += '<p class="note">Set the Standing and the successes to see where the climate goes.</p>';
+      h += '<p class="note">Set the successes to see where the climate goes.</p>';
     }
     return h;
   }
@@ -462,12 +486,19 @@
   function stopHTML(view, tools) {
     tools = tools || {};
     var h = '<div class="stop stop--' + view.group + '" data-stop="' + esc(view.id) + '">';
-    h += '<header class="stop__head">';
+    var fig = view.figure;
+    h += '<header class="stop__head' + (fig ? ' stop__head--plate' : '') + '">';
+    if (fig) h += '<div class="stop__words">';
     h += '<p class="eyebrow">' + esc(view.eyebrow) + '</p>';
     h += '<h1 class="stop__title">' + esc(view.title) + '</h1>';
     if (view.intro) h += '<p class="stop__intro">' + fmt(view.intro) + '</p>';
     if (view.notice && view.notice.length) {
       h += '<div class="notice">' + view.notice.map(function (s) { return '<p>' + fmt(s) + '</p>'; }).join('') + '</div>';
+    }
+    if (fig) {
+      // A print pinned beside the title.
+      h += '</div><figure class="plate"><img class="plate__img" src="' + esc(fig.src) + '" width="' + esc(fig.width) + '" height="' + esc(fig.height) + '" alt="' + esc(fig.alt) + '">' +
+        '<figcaption class="plate__cap">' + fmt(fig.caption) + '</figcaption></figure>';
     }
     h += '</header>';
     h += '<div class="flow">' + nodesHTML(view.nodes, view) + '</div>';
