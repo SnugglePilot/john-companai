@@ -4,7 +4,6 @@
  *
  * For scripts and tests:  window.CrownGuide.dispatch({ type: 'climate', id: 'bear' })
  *                         window.CrownGuide.getState()
- *                         window.CrownGuide.setRng(fn)     dice for the climate shift
  */
 (function () {
   'use strict';
@@ -20,7 +19,6 @@
 
   var state = null;
   var ui = { nav: false, confirmReset: false };
-  var rng = Math.random;
   var sigs = {};          // nid -> fingerprint of the card as last drawn
   var sigStop = null;
 
@@ -38,21 +36,14 @@
     var m = S.model(state);
     var active = document.activeElement;
     var fid = active && active.getAttribute ? active.getAttribute('data-fid') : null;
-    var open = {};
-    each(elMain.querySelectorAll('details[open] > summary[data-fid]'), function (el) { open[el.getAttribute('data-fid')] = true; });
 
     root.setAttribute('data-climate', state.climate);
     elClimate.innerHTML = V.climateBarHTML(state.climate);
-    elRibbon.innerHTML = V.ribbonHTML(m.ribbon, m.view.id, m.sequence) +
-      V.panelHTML(m.settings, { confirmReset: ui.confirmReset, answered: m.answered });
+    elRibbon.innerHTML = V.ribbonHTML(m.ribbon, m.view.id, m.sequence) + V.panelHTML({ confirmReset: ui.confirmReset });
     elMain.innerHTML = V.stopHTML(m.view, m.tools);
 
     document.body.classList.toggle('nav-open', ui.nav);
     elMenu.setAttribute('aria-expanded', String(ui.nav));
-
-    each(elMain.querySelectorAll('details > summary[data-fid]'), function (el) {
-      if (open[el.getAttribute('data-fid')]) el.parentNode.open = true;
-    });
 
     // Flag the cards the new climate has rewritten.
     if (sigStop !== m.view.id) { sigs = {}; sigStop = m.view.id; }
@@ -83,7 +74,7 @@
 
   function dispatch(action) {
     var before = state;
-    state = S.reduce(state, action, rng);
+    state = S.reduce(state, action);
     var navigated = before.stop !== state.stop;
     if (action.type === 'go') ui.nav = false;
     if (action.type !== 'reset-ask') ui.confirmReset = false;
@@ -108,7 +99,7 @@
 
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-act]') : null;
-    if (!el || el.tagName === 'SELECT') return;
+    if (!el) return;
     var act = el.getAttribute('data-act'), arg = el.getAttribute('data-arg'), val = el.getAttribute('data-val');
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     ev.preventDefault();
@@ -121,7 +112,6 @@
       case 'toggle': dispatch({ type: 'toggle', key: arg }); break;
       case 'shift-standing': dispatch({ type: 'shift-standing', val: Number(val) }); break;
       case 'shift-successes': dispatch({ type: 'shift-successes', val: Number(val) }); break;
-      case 'shift-roll': dispatch({ type: 'shift-roll' }); break;
       case 'shift-apply': dispatch({ type: 'shift-apply' }); break;
       case 'law': dispatch({ type: 'law', id: arg }); break;
       case 'law-answer': dispatch({ type: 'law-answer', val: val }); break;
@@ -129,15 +119,8 @@
       case 'menu-close': setNav(false, true); break;
       case 'reset-ask': ui.confirmReset = true; render(); break;
       case 'reset-no': ui.confirmReset = false; render(); break;
-      case 'reset-yes': dispatch({ type: 'reset' }); break;
+      case 'reset-yes': dispatch({ type: 'reset' }); syncHash(); break;
       default: break;
-    }
-  });
-
-  document.addEventListener('change', function (ev) {
-    var el = ev.target;
-    if (el && el.tagName === 'SELECT' && el.getAttribute('data-act') === 'set') {
-      dispatch({ type: 'set', key: el.getAttribute('data-arg'), val: el.value });
     }
   });
 
@@ -168,8 +151,7 @@
 
   window.CrownGuide = {
     dispatch: dispatch,
-    getState: function () { return JSON.parse(JSON.stringify(state)); },
-    setRng: function (fn) { rng = typeof fn === 'function' ? fn : Math.random; }
+    getState: function () { return JSON.parse(JSON.stringify(state)); }
   };
 
   var hotApi = window.claude && window.claude.hot;

@@ -16,9 +16,35 @@
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  // Escapes, then turns *bold* into <strong>.
+
+  // A roll result, drawn as the two die faces that give it: green succeeds, amber fails, red fails badly.
+  var PIPS = {
+    1: [[8, 8]],
+    2: [[4.4, 4.4], [11.6, 11.6]],
+    3: [[4.4, 4.4], [8, 8], [11.6, 11.6]],
+    4: [[4.4, 4.4], [11.6, 4.4], [4.4, 11.6], [11.6, 11.6]],
+    5: [[4.4, 4.4], [11.6, 4.4], [8, 8], [4.4, 11.6], [11.6, 11.6]],
+    6: [[4.4, 4.4], [4.4, 8], [4.4, 11.6], [11.6, 4.4], [11.6, 8], [11.6, 11.6]]
+  };
+  function dieFace(n) {
+    return '<svg class="roll__die" viewBox="0 0 16 16" aria-hidden="true"><rect class="roll__face" x="0.5" y="0.5" width="15" height="15" rx="3.2"/>' +
+      PIPS[n].map(function (p) { return '<circle class="roll__pip" cx="' + p[0] + '" cy="' + p[1] + '" r="1.5"/>'; }).join('') + '</svg>';
+  }
+  var ROLLS = {
+    '1-2': { cls: 'ok', faces: [1, 2], label: '1 or 2', more: '' },
+    '3-4': { cls: 'warn', faces: [3, 4], label: '3 or 4', more: '' },
+    '5-6': { cls: 'crit', faces: [5, 6], label: '5 or 6', more: '' },
+    '5+': { cls: 'crit', faces: [5, 6], label: '5 or more', more: '<span class="roll__more" aria-hidden="true">+</span>' }
+  };
+  function rollHTML(key) {
+    var r = ROLLS[key];
+    return '<span class="roll roll--' + r.cls + '" role="img" aria-label="' + r.label + '">' + r.faces.map(dieFace).join('') + r.more + '</span>';
+  }
+
+  // Escapes, then turns *bold* into <strong> and {1-2} into dice.
   function fmt(s) {
-    return esc(s).replace(/\*([^*]+)\*/g, '<strong>$1</strong>');
+    return esc(s).replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
+      .replace(/\{(1-2|3-4|5-6|5\+)\}/g, function (all, key) { return rollHTML(key); });
   }
   function climateName(id) {
     for (var i = 0; i < CLIMATES.length; i++) if (CLIMATES[i].id === id) return CLIMATES[i].name;
@@ -30,6 +56,15 @@
   var CUBE = '<svg class="cube" viewBox="0 0 16 16" aria-hidden="true">' +
     '<path class="cube__body" d="M8 1.2 14.6 4.6v6.8L8 14.8 1.4 11.4V4.6z"/>' +
     '<path class="cube__edge" d="M1.4 4.6 8 8l6.6-3.4M8 8v6.8"/></svg>';
+
+  // Anything the difficulty changes wears that difficulty's badge and colour.
+  var DIFF = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
+  function diffBadge(d) {
+    return DIFF[d] ? '<span class="diff diff--' + d + '">' + DIFF[d] + '</span> ' : '';
+  }
+  function diffClass(d) {
+    return DIFF[d] ? ' is-diff is-diff--' + d : '';
+  }
 
   // ------------------------------------------------------------ climate bar
 
@@ -82,23 +117,18 @@
 
   // ------------------------------------------------------------ favors
 
+  var CLIM_NOTE = { price: 'price dictated by climate', offer: 'availability dictated by climate' };
+
   function favorHTML(f) {
-    var h = '<li class="favor favor--' + f.kind + (f.must ? ' favor--must' : '') + '">';
+    var h = '<li class="favor favor--' + f.kind + (f.must ? ' favor--must' : '') + diffClass(f.diff) + '">';
     h += '<span class="chip chip--' + f.kind + '">' + esc(f.label) + (f.kind === 'free' ? '' : CUBE) + '</span>';
     h += '<span class="favor__text">';
+    h += diffBadge(f.diff);
     if (f.must) h += '<span class="must">Must</span> ';
     h += fmt(f.text);
     if (f.x) h += ' <span class="favor__x">' + fmt(f.x) + '</span>';
     if (f.note) h += ' <span class="favor__x">' + fmt(f.note) + '</span>';
-    // The per-climate list earns its place only when the cost itself changes.
-    if (f.varies && f.alts.some(function (a) { return a.label !== f.alts[0].label; })) {
-      h += ' <span class="favor__alts">';
-      h += f.alts.map(function (a) {
-        return '<span class="favor__alt' + (a.current ? ' is-current' : '') + '">' + hept(a.id, 'hept--xs') + esc(a.name) + ' ' +
-          esc(a.label.toLowerCase()) + '</span>';
-      }).join('');
-      h += '</span>';
-    }
+    if (CLIM_NOTE[f.clim]) h += ' <em class="favor__clim">(' + CLIM_NOTE[f.clim] + ')</em>';
     h += '</span></li>';
     return h;
   }
@@ -128,14 +158,24 @@
     return '<p class="card__who">' + WHO[n.who] + '</p>';
   }
 
+  // Things to do, one to a line: numbered when the order matters, bulleted when it does not.
+  function linesHTML(lines, ordered) {
+    if (!lines.length) return '';
+    var tagName = ordered ? 'ol' : 'ul';
+    return '<' + tagName + ' class="acts' + (ordered ? ' acts--num' : '') + '">' + lines.map(function (l) {
+      return '<li' + (l.diff ? ' class="' + diffClass(l.diff).slice(1) + '"' : '') + '><span class="acts__text">' + diffBadge(l.diff) + fmt(l.text) + '</span></li>';
+    }).join('') + '</' + tagName + '>';
+  }
+
   function stepHTML(n, view) {
-    var h = '<section class="node step step--' + n.who + '" data-nid="' + esc(n.nid) + '"' + (n.sig ? ' data-sig="' + esc(n.sig) + '"' : '') + '>';
+    var h = '<section class="node step step--' + n.who + diffClass(n.diff) + '" data-nid="' + esc(n.nid) + '"' + (n.sig ? ' data-sig="' + esc(n.sig) + '"' : '') + '>';
     h += mark(n);
     h += '<div class="card">';
     h += whoLine(n, view);
-    h += '<h2 class="card__title">' + esc(n.title) + '</h2>';
+    h += '<h2 class="card__title">' + diffBadge(n.diff) + esc(n.title) + '</h2>';
     if (n.text) h += '<p class="card__text">' + fmt(n.text) + '</p>';
-    if (n.steps.length) h += '<ol class="steps">' + n.steps.map(function (s) { return '<li>' + fmt(s) + '</li>'; }).join('') + '</ol>';
+    h += linesHTML(n.steps, true);
+    h += linesHTML(n.list, false);
     if (n.ladder) {
       h += '<div class="ladder">';
       if (n.ladder.lead) h += '<p class="ladder__lead">' + esc(n.ladder.lead) + '</p>';
@@ -143,7 +183,6 @@
       if (n.ladder.end) h += '<p class="ladder__end">' + fmt(n.ladder.end) + '</p>';
       h += '</div>';
     }
-    if (n.list.length) h += '<ul class="points">' + n.list.map(function (s) { return '<li>' + fmt(s) + '</li>'; }).join('') + '</ul>';
     if (n.table) {
       h += (n.table.grid ? '<div class="mini-wrap">' : '') +
         '<table class="mini' + (n.table.grid ? ' mini--grid' : '') + '"><thead><tr>' +
@@ -160,18 +199,11 @@
         return '<li><a href="#ai-card" data-act="go" data-arg="ai-card" data-fid="tie:' + esc(n.nid) + ':' + t.id + '">' + esc(t.text) + '</a></li>';
       }).join('') + '</ul>';
     }
-    n.notes.forEach(function (s) { h += '<p class="note">' + fmt(s) + '</p>'; });
+    n.notes.forEach(function (s) { h += '<p class="note' + diffClass(s.diff) + '">' + diffBadge(s.diff) + fmt(s.text) + '</p>'; });
     if (n.silent) h += '<p class="silent"><span class="silent__tag">Not in the Handbook</span> ' + fmt(n.silent) + '</p>';
-    if (n.varies) {
-      h += '<details class="alts"><summary data-fid="alts:' + esc(n.nid) + '">In the other climates</summary><ul class="alts__list">';
-      n.alts.forEach(function (a) {
-        h += '<li class="alts__row' + (a.current ? ' is-current' : '') + '">' +
-          '<span class="alts__name">' + hept(a.id, 'hept--xs') + esc(a.name) + '</span>' +
-          '<span class="alts__lines">' + a.lines.map(function (l, i) {
-            return (a.lines.length > 1 ? '<span class="alts__line">' + (i + 1) + '. ' : '<span class="alts__line">') + fmt(l) + '</span>';
-          }).join('') + '</span></li>';
-      });
-      h += '</ul></details>';
+    if (n.link) {
+      h += '<p class="card__go"><a class="btn btn--primary" href="#' + esc(n.link.to) + '" data-act="go" data-arg="' + esc(n.link.to) +
+        '" data-fid="link:' + esc(n.nid) + '">' + esc(n.link.label) + '</a></p>';
     }
     h += '</div>' + favorsHTML(n.favors, n.title) + '</section>';
     return h;
@@ -182,24 +214,27 @@
     options.forEach(function (o) {
       var val = o.id !== undefined ? o.id : o.value;
       h += '<button type="button" class="seg__opt' + (o.selected ? ' is-on' : '') + '" aria-pressed="' + !!o.selected + '"' +
+        (o.diff ? ' data-diff="' + esc(o.diff) + '"' : '') +
         ' data-act="' + act + '" data-arg="' + esc(arg) + '" data-val="' + esc(val) + '" data-fid="' + esc(fidBase + ':' + val) + '">' + esc(o.label) + '</button>';
     });
     h += '</div>';
     return h;
   }
 
-  function branchHTML(n, view, tools) {
+  // What tells you how to answer comes before the options; what follows from the answer comes after.
+  function branchHTML(n, view) {
     var qid = 'q-' + n.nid.replace(/[^a-z0-9]+/gi, '-');
     var h = '<section class="node branch' + (n.echo ? ' branch--echo' : '') + (n.selected ? ' is-answered' : '') + '" data-nid="' + esc(n.nid) + '">';
     h += mark(n, 'q');
     h += '<div class="branch__body">';
     h += '<p class="branch__q" id="' + qid + '">' + esc(n.q) + '</p>';
+    if (n.lead) h += '<p class="branch__lead">' + fmt(n.lead) + '</p>';
     h += segHTML(n.options, 'branch', n.id, qid, 'branch:' + n.nid);
-    if (!n.selected) h += '<p class="branch__hint">Choose one to see the steps.</p>';
-    else if (n.hint) h += '<p class="branch__hint">' + esc(n.hint) + '</p>';
+    if (!n.selected && !n.plain) h += '<p class="branch__hint">Choose one to see the steps.</p>';
+    else if (n.selected && n.hint) h += '<p class="branch__hint">' + fmt(n.hint) + '</p>';
     h += '</div></section>';
     if (n.selected && n.nodes.length) {
-      h += '<div class="arm arm--' + esc(n.selected) + '">' + nodesHTML(n.nodes, view, tools) + '</div>';
+      h += '<div class="arm arm--' + esc(n.selected) + '">' + nodesHTML(n.nodes, view) + '</div>';
     }
     return h;
   }
@@ -208,42 +243,22 @@
     var id = 'set-' + n.key + '-' + n.nid.replace(/[^a-z0-9]+/gi, '-');
     var h = '<section class="node setting" data-nid="' + esc(n.nid) + '">' + mark(n, 'dot') + '<div class="setting__body">';
     if (n.type === 'switch') {
+      if (n.lead) h += '<p class="setting__lead">' + fmt(n.lead) + '</p>';
       h += '<button type="button" class="switch' + (n.value ? ' is-on' : '') + '" role="switch" aria-checked="' + !!n.value + '"' +
         ' data-act="toggle" data-arg="' + esc(n.key) + '" data-fid="set:' + esc(n.nid) + '">' +
         '<span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>' +
         '<span class="switch__label">' + esc(n.label) + '</span></button>';
     } else {
       h += '<p class="setting__label" id="' + id + '">' + esc(n.label) + '</p>';
+      if (n.lead) h += '<p class="setting__lead">' + fmt(n.lead) + '</p>';
       h += segHTML(n.options, 'set', n.key, id, 'set:' + n.nid);
     }
-    if (n.help) h += '<p class="setting__help">' + esc(n.help) + '</p>';
+    if (n.help) h += '<p class="setting__help">' + fmt(n.help) + '</p>';
     h += '</div></section>';
     return h;
   }
 
   // ------------------------------------------------------------ tools
-
-  function turnMapHTML(map) {
-    var h = '<div class="map"><ol class="map__list">';
-    map.forEach(function (p) {
-      if (p.kind === 'ops') {
-        h += '<li class="map__phase map__phase--ops"><div class="map__row"><span class="map__num">' + esc(p.numeral) + '</span>' +
-          '<span class="map__text"><span class="map__title">' + esc(p.title) + '</span><span class="map__gist">' + esc(p.gist) + '</span></span></div>' +
-          '<ol class="map__ops">';
-        p.items.forEach(function (s) {
-          h += '<li><a class="map__office" href="#' + s.id + '" data-act="go" data-arg="' + s.id + '" data-fid="map:' + s.id + '">' +
-            '<span class="map__title">' + esc(s.short) + '</span><span class="map__gist">' + esc(s.gist) + '</span></a></li>';
-        });
-        h += '</ol></li>';
-      } else {
-        h += '<li class="map__phase"><a class="map__row" href="#' + p.id + '" data-act="go" data-arg="' + p.id + '" data-fid="map:' + p.id + '">' +
-          '<span class="map__num">' + esc(p.numeral || p.mark) + '</span>' +
-          '<span class="map__text"><span class="map__title">' + esc(p.title) + '</span><span class="map__gist">' + esc(p.gist) + '</span></span></a></li>';
-      }
-    });
-    h += '</ol><p class="map__loop">Then the next turn begins again from the top.</p></div>';
-    return h;
-  }
 
   function numSeg(from, to, selected, act, labelId, fid) {
     var h = '<div class="seg seg--num" role="group" aria-labelledby="' + labelId + '">';
@@ -256,17 +271,11 @@
   }
 
   function shiftToolHTML(m) {
-    var h = '<p class="card__text">Roll six dice. Each 1 or 2 is a success. Everything else counts as a failure.</p>';
+    var h = '<p class="card__text">' + fmt('Roll six dice. Each {1-2} is a success. Everything else counts as a failure.') + '</p>';
     h += '<div class="field"><p class="field__label" id="shift-standing">Company Standing <span class="field__hint">its space counted from the left, with Company Failure as 0</span></p>' +
       numSeg(0, 7, m.standing, 'shift-standing', 'shift-standing', 'shift-standing') + '</div>';
     h += '<div class="field"><p class="field__label" id="shift-successes">Successes rolled</p>' +
-      numSeg(0, 6, m.successes, 'shift-successes', 'shift-successes', 'shift-successes') +
-      '<button type="button" class="btn" data-act="shift-roll" data-fid="shift-roll">Roll six dice here</button></div>';
-    if (m.dice && m.dice.length) {
-      h += '<p class="dice" aria-label="Dice rolled: ' + esc(m.dice.join(', ')) + '">' + m.dice.map(function (d) {
-        return '<span class="die' + (d <= 2 ? ' die--hit' : '') + '">' + d + '</span>';
-      }).join('') + '</p>';
-    }
+      numSeg(0, 6, m.successes, 'shift-successes', 'shift-successes', 'shift-successes') + '</div>';
     if (m.result) {
       var r = m.result;
       h += '<div class="shift"><ol class="shift__moves">';
@@ -291,39 +300,61 @@
   }
 
   function voteWord(v) { return v === 'for' ? 'For' : 'Against'; }
+  function dilemmaTag(on) { return on ? ' <span class="verdict__tag">Dilemma</span>' : ''; }
 
-  function lawsToolHTML(m) {
-    var h = '<p class="card__text">Choose the law on the table.</p>';
-    var s = m.selected;
+  // The law on the table: a question, answered from the list of laws. Once chosen, the list folds away.
+  function lawPickHTML(n) {
+    var m = n.laws, s = m.selected;
+    var h = '<section class="node branch lawpick' + (s ? ' is-answered' : '') + '" data-nid="' + esc(n.nid) + '">' + mark(n, 'q') + '<div class="branch__body">';
+    h += '<p class="branch__q" id="law-q">Which law is on the table?</p>';
     if (s) {
-      var v = s.verdict;
+      h += '<div class="lawpick__chosen"><span class="lawpick__name">' + esc(s.name) + dilemmaTag(s.dilemma) + '</span>' +
+        '<button type="button" class="btn" data-act="law" data-arg="' + esc(s.id) + '" data-fid="law:' + esc(s.id) + '">Change the law</button></div>';
+    } else {
+      h += '<div class="laws" role="group" aria-labelledby="law-q">';
+      m.laws.forEach(function (l) {
+        var q = l.quick === 'for' ? 'For' : l.quick === 'against' ? 'Against' : l.quick === 'ask' ? 'Depends' : 'Special';
+        h += '<button type="button" class="law law--' + l.quick + '" data-act="law" data-arg="' + l.id + '" data-fid="law:' + l.id + '">' +
+          '<span class="law__name">' + esc(l.name) + '</span><span class="law__q">' + q + '</span></button>';
+      });
+      h += '</div>';
+    }
+    h += '</div></section>';
+    return h;
+  }
+
+  // How the Crown votes on that law, and how many votes it casts.
+  function voteToolHTML(m) {
+    var h = '';
+    if (!m.law) {
+      h += '<p class="note">Choose the law on the table, above, to see how the Crown votes.</p>';
+    } else {
+      var v = m.verdict;
       h += '<div class="verdict verdict--' + (v.vote || 'open') + '" aria-live="polite">';
-      h += '<p class="verdict__law">' + esc(s.name) + (s.dilemma ? ' <span class="verdict__tag">Dilemma</span>' : '') + '</p>';
+      h += '<p class="verdict__law">' + esc(m.law.name) + dilemmaTag(m.law.dilemma) + '</p>';
       if (v.kind === 'special') {
         h += '<p class="verdict__text">' + fmt(v.text) + '</p>';
       } else if (v.kind === 'climate') {
         h += '<p class="verdict__vote">The Crown votes <strong>' + voteWord(v.vote) + '</strong>.</p>';
-        h += '<p class="verdict__text">For as ' + esc(v.forIn.join(', ')) + '. Against as ' + esc(v.againstIn.join(', ')) + '.</p>';
+      } else if (v.known) {
+        h += '<p class="verdict__text">' + esc(v.known) + '</p>';
+        h += '<p class="verdict__vote">The Crown votes <strong>' + voteWord(v.vote) + '</strong>.</p>';
       } else {
-        h += '<p class="verdict__q" id="law-q">' + esc(v.question) + '</p>';
-        h += '<div class="seg" role="group" aria-labelledby="law-q">' +
-          '<button type="button" class="seg__opt' + (v.answer === true ? ' is-on' : '') + '" aria-pressed="' + (v.answer === true) + '" data-act="law-answer" data-val="yes" data-fid="law-answer:yes">Yes: ' + voteWord(v.ifYes).toLowerCase() + '</button>' +
-          '<button type="button" class="seg__opt' + (v.answer === false ? ' is-on' : '') + '" aria-pressed="' + (v.answer === false) + '" data-act="law-answer" data-val="no" data-fid="law-answer:no">No: ' + voteWord(v.ifNo).toLowerCase() + '</button>' +
+        h += '<p class="verdict__q" id="law-ask">' + esc(v.question) + '</p>';
+        if (m.law.most) h += '<p class="verdict__text verdict__lead">' + fmt(m.law.most) + '</p>';
+        h += '<div class="seg" role="group" aria-labelledby="law-ask">' +
+          '<button type="button" class="seg__opt' + (v.answer === true ? ' is-on' : '') + '" aria-pressed="' + (v.answer === true) + '" data-act="law-answer" data-val="yes" data-fid="law-answer:yes">Yes</button>' +
+          '<button type="button" class="seg__opt' + (v.answer === false ? ' is-on' : '') + '" aria-pressed="' + (v.answer === false) + '" data-act="law-answer" data-val="no" data-fid="law-answer:no">No</button>' +
           '</div>';
         if (v.vote) h += '<p class="verdict__vote">The Crown votes <strong>' + voteWord(v.vote) + '</strong>.</p>';
       }
-      if (s.note) h += '<p class="verdict__text">' + fmt(s.note) + '</p>';
+      if (m.law.note) h += '<p class="verdict__text">' + fmt(m.law.note) + '</p>';
       h += '</div>';
     }
-    h += '<div class="laws">';
-    m.laws.forEach(function (l) {
-      var q = l.quick === 'for' ? 'For' : l.quick === 'against' ? 'Against' : l.quick === 'ask' ? 'Depends' : 'Special';
-      h += '<button type="button" class="law law--' + l.quick + (l.selected ? ' is-on' : '') + '" aria-pressed="' + l.selected + '"' +
-        ' data-act="law" data-arg="' + l.id + '" data-fid="law:' + l.id + '">' +
-        '<span class="law__name">' + esc(l.name) + '</span><span class="law__q">' + q + '</span></button>';
-    });
-    h += '</div>';
-    h += '<p class="note">For the Crown, <strong>most</strong> includes a tie, so long as it has at least one.</p>';
+    var extra = !m.asked ? 'Its treasury may add extra votes: answer the question above.'
+      : m.extra === 0 ? 'Its treasury adds no extra votes.'
+        : 'Its treasury adds *' + m.extra + ' extra ' + (m.extra === 1 ? 'vote' : 'votes') + '*.';
+    h += linesHTML(m.list.concat([{ text: extra, diff: '' }]), false);
     return h;
   }
 
@@ -365,55 +396,44 @@
     return '<figure class="figure">' + svg + '<figcaption>The faceup card is read against the back of the deck beside it. The numbers match the list below.</figcaption></figure>';
   }
 
-  function toolHTML(n, view, tools) {
-    tools = tools || {};
-    if (n.tool === 'turnmap') return '<section class="node tool tool--bare" data-nid="' + esc(n.nid) + '">' + turnMapHTML(tools.turn || []) + '</section>';
+  function toolHTML(n, view) {
     if (n.tool === 'aicard') return '<section class="node tool tool--bare" data-nid="' + esc(n.nid) + '">' + aiCardHTML() + '</section>';
-    var body = '', who = '';
-    if (n.tool === 'shift') { body = tools.shift ? shiftToolHTML(tools.shift) : ''; who = '<p class="card__who">Everyone</p>'; }
-    if (n.tool === 'laws') {
-      body = tools.laws ? lawsToolHTML(tools.laws) : '';
-      who = '<p class="card__who">' + hept(view.climate, 'hept--sm') + '<span>The Crown</span><span class="card__clim">as ' + esc(view.climateName) + '</span></p>';
+    if (n.tool === 'lawpick') return lawPickHTML(n);
+    var body = '', who = '', crown = n.tool === 'vote', sig = '';
+    if (n.tool === 'shift') { body = shiftToolHTML(n.shift); who = '<p class="card__who">Everyone</p>'; }
+    if (crown) {
+      body = voteToolHTML(n.vote);
+      // Only a law the climate decides changes with it.
+      var byClimate = !!n.vote.verdict && n.vote.verdict.kind === 'climate';
+      sig = byClimate ? 'vote:' + n.vote.law.id + ':' + n.vote.verdict.vote : '';
+      who = '<p class="card__who">' + hept(view.climate, 'hept--sm') + '<span>The Crown</span>' +
+        (byClimate ? '<span class="card__clim">as ' + esc(view.climateName) + '</span>' : '') + '</p>';
     }
-    return '<section class="node tool step step--' + (n.tool === 'laws' ? 'crown' : 'table') + '" data-nid="' + esc(n.nid) + '"' +
-      (n.tool === 'laws' ? ' data-sig="laws:' + esc(view.climate) + '"' : '') + '>' + mark(n) +
+    return '<section class="node tool step step--' + (crown ? 'crown' : 'table') + '" data-nid="' + esc(n.nid) + '"' +
+      (sig ? ' data-sig="' + esc(sig) + '"' : '') + '>' + mark(n) +
       '<div class="card card--tool">' + who + '<h2 class="card__title">' + esc(n.title) + '</h2>' + body + '</div></section>';
   }
 
-  function nodesHTML(nodes, view, tools) {
+  function nodesHTML(nodes, view) {
     return nodes.map(function (n) {
       if (n.kind === 'step') return stepHTML(n, view);
-      if (n.kind === 'branch') return branchHTML(n, view, tools);
+      if (n.kind === 'branch') return branchHTML(n, view);
       if (n.kind === 'setting') return settingHTML(n);
-      if (n.kind === 'tool') return toolHTML(n, view, tools);
+      if (n.kind === 'tool') return toolHTML(n, view);
       return '';
     }).join('');
   }
 
-  // The table settings and the reset, shown under the ribbon.
-  function panelHTML(settings, opts) {
+  // Under the ribbon: the way to start over.
+  function panelHTML(opts) {
     opts = opts || {};
-    var h = '<div class="panel"><h2 class="rib__head">This game</h2>';
-    settings.forEach(function (n) {
-      if (n.type === 'switch') {
-        h += '<button type="button" class="switch' + (n.value ? ' is-on' : '') + '" role="switch" aria-checked="' + !!n.value + '"' +
-          ' data-act="toggle" data-arg="' + esc(n.key) + '" data-fid="panel:' + esc(n.key) + '">' +
-          '<span class="switch__track" aria-hidden="true"><span class="switch__thumb"></span></span>' +
-          '<span class="switch__label">' + esc(n.label) + '</span></button>';
-      } else {
-        h += '<label class="pick"><span class="pick__label">' + esc(n.label) + '</span>' +
-          '<select class="pick__select" data-act="set" data-arg="' + esc(n.key) + '" data-fid="panel:' + esc(n.key) + '">' +
-          n.options.map(function (o) {
-            return '<option value="' + esc(o.value) + '"' + (o.selected ? ' selected' : '') + '>' + esc(o.label) + '</option>';
-          }).join('') + '</select></label>';
-      }
-    });
+    var h = '<div class="panel">';
     if (opts.confirmReset) {
-      h += '<p class="panel__ask">Forget who holds every office?</p><div class="panel__row">' +
-        '<button type="button" class="btn btn--primary" data-act="reset-yes" data-fid="panel:reset-yes">Yes, forget</button>' +
+      h += '<p class="panel__ask">Clear every saved decision and go back to Setup?</p><div class="panel__row">' +
+        '<button type="button" class="btn btn--primary" data-act="reset-yes" data-fid="panel:reset-yes">Yes, clear them</button>' +
         '<button type="button" class="btn" data-act="reset-no" data-fid="panel:reset-no">Keep them</button></div>';
-    } else if (opts.answered) {
-      h += '<button type="button" class="btn panel__reset" data-act="reset-ask" data-fid="panel:reset">Forget who holds what</button>';
+    } else {
+      h += '<button type="button" class="btn panel__reset" data-act="reset-ask" data-fid="panel:reset">Clear all saved decisions</button>';
     }
     h += '</div>';
     return h;
@@ -438,7 +458,7 @@
     return h;
   }
 
-  // tools: { turn, shift, laws, back }  back = { id, title } of the last stop visited in the turn
+  // tools: { back }  back = { id, title } of the last stop visited in the turn
   function stopHTML(view, tools) {
     tools = tools || {};
     var h = '<div class="stop stop--' + view.group + '" data-stop="' + esc(view.id) + '">';
@@ -446,8 +466,11 @@
     h += '<p class="eyebrow">' + esc(view.eyebrow) + '</p>';
     h += '<h1 class="stop__title">' + esc(view.title) + '</h1>';
     if (view.intro) h += '<p class="stop__intro">' + fmt(view.intro) + '</p>';
+    if (view.notice && view.notice.length) {
+      h += '<div class="notice">' + view.notice.map(function (s) { return '<p>' + fmt(s) + '</p>'; }).join('') + '</div>';
+    }
     h += '</header>';
-    h += '<div class="flow">' + nodesHTML(view.nodes, view, tools) + '</div>';
+    h += '<div class="flow">' + nodesHTML(view.nodes, view) + '</div>';
     h += pagerHTML(view, tools.back);
     h += '</div>';
     return h;
@@ -461,8 +484,8 @@
     panelHTML: panelHTML,
     stopHTML: stopHTML,
     shiftToolHTML: shiftToolHTML,
-    lawsToolHTML: lawsToolHTML,
-    turnMapHTML: turnMapHTML,
+    lawPickHTML: lawPickHTML,
+    voteToolHTML: voteToolHTML,
     aiCardHTML: aiCardHTML
   };
 });

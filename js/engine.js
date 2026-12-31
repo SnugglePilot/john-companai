@@ -3,7 +3,8 @@
  * resolved for the Crown's climate, the table settings and the answers given so far.
  * No DOM here, so the page, the command line and the checks all read the same thing.
  *
- *   ctx = { climate: 'lion', settings: {difficulty, dereg, gg, china}, choices: {branchId: optionId} }
+ *   ctx = { climate: 'lion', settings: {players, scenario, difficulty, dereg, gg, china},
+ *           choices: {branchId: optionId}, shift: {standing, successes, applied} }
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules.js'));
@@ -56,7 +57,8 @@
     return {
       climate: CLIMATE_IDS.indexOf(ctx.climate) >= 0 ? ctx.climate : 'lion',
       settings: settings,
-      choices: ctx.choices || {}
+      choices: ctx.choices || {},
+      shift: ctx.shift || {}
     };
   }
 
@@ -98,11 +100,12 @@
   var SPECIAL = {};
   function rulesFor(settings) {
     var f = facts(settings), key = [f.players, f.scenario, f.dereg, f.gg, f.china].join('|');
-    if (!SPECIAL[key]) SPECIAL[key] = { stops: specialize(R.STOPS, f), ties: specialize(R.TIES, f) };
+    if (!SPECIAL[key]) SPECIAL[key] = { stops: specialize(R.STOPS, f), ties: specialize(R.TIES, f), settings: specialize(R.SETTINGS, f) };
     return SPECIAL[key];
   }
 
-  function visible(only, s) {
+  // Whether the table settings allow something.
+  function shown(only, s) {
     if (!only) return true;
     if (only.players && only.players !== playersOf(s)) return false;
     if ('dereg' in only && (s.dereg === 'on') !== only.dereg) return false;
@@ -112,11 +115,27 @@
     if (only.difficulty && only.difficulty.indexOf(s.difficulty) < 0) return false;
     return true;
   }
+  // The same, and the climate and the answers given so far.
+  function visible(only, ctx) {
+    if (!only) return true;
+    if (!shown(only, ctx.settings)) return false;
+    if (only.climate && only.climate.indexOf(ctx.climate) < 0) return false;
+    if (only.ans) {
+      for (var k in only.ans) {
+        if (Object.prototype.hasOwnProperty.call(only.ans, k) && only.ans[k].indexOf(ctx.choices[k]) < 0) return false;
+      }
+    }
+    return true;
+  }
+  // Something shown because of the difficulty is flagged with it.
+  function diffOf(only, ctx) {
+    return only && only.difficulty ? ctx.settings.difficulty : '';
+  }
 
   // ------------------------------------------------------------ stops and the ribbon
 
   function stops(settings) {
-    return rulesFor(settings).stops.filter(function (s) { return visible(s.only, settings); });
+    return rulesFor(settings).stops.filter(function (s) { return shown(s.only, settings); });
   }
   function findStop(id, settings) {
     var all = rulesFor(settings).stops;
@@ -137,33 +156,77 @@
     if (id === 'china') return 'bengal';
     if (id === 'firms') return 'family';
     if (id === 'deregulate') return 'london';
-    return 'turn';
+    return 'setup';
   }
 
   function stopTitle(id, settings) {
     var s = findStop(id, settings);
     return s ? (s.short || s.title) : '';
   }
-  // Every question in the guide and the answers it accepts: { branchId: [optionId, ...] }
-  var BRANCHES = null;
+
+  // Every question in the guide: { id: { options, turn, clears, stops } }
+  //   turn    the answer lasts one game turn
+  //   clears  answers that depend on this one and are dropped when it changes
+  //   stops   where it is asked
+  var META = null;
+  function planPicks(n) {
+    var own = n.own && n.own.byPlayers ? Math.max(n.own.byPlayers.two, n.own.byPlayers.solo) : n.own;
+    var ids = [];
+    for (var i = 1; i <= own + (n.law ? 1 : 0); i++) ids.push(n.id + '-' + i);
+    return ids;
+  }
+  function branchMeta() {
+    if (META) return META;
+    META = {};
+    var plans = [];
+    function add(id, options, turn, stopId) {
+      var m = META[id] || (META[id] = { options: options.slice(), turn: false, clears: [], stops: [] });
+      if (turn) m.turn = true;
+      if (m.stops.indexOf(stopId) < 0) m.stops.push(stopId);
+      return m;
+    }
+    R.STOPS.forEach(function (st) {
+      (function walkAll(nodes) {
+        nodes.forEach(function (n) {
+          if (n.t === 'branch') {
+            add(n.id, n.options.map(function (o) { return o.id; }), !!n.turn, st.id);
+            n.options.forEach(function (o) { walkAll(o.nodes); });
+          } else if (n.t === 'plan') {
+            var ids = planPicks(n), acts = Object.keys(n.actions).concat(['none']);
+            ids.forEach(function (id, i) { add(id, acts, true, st.id).clears = ids.slice(i + 1); });
+            plans.push({ law: n.law, ids: ids });
+          } else if (n.t === 'tool' && n.tool === 'lawpick') {
+            add('law', R.LAWS.map(function (l) { return l.id; }), true, st.id).clears = ['law-answer'];
+          } else if (n.t === 'tool' && n.tool === 'vote') {
+            add('law-answer', ['yes', 'no'], true, st.id);
+          }
+        });
+      })(st.nodes);
+    });
+    plans.forEach(function (p) {
+      if (p.law && META[p.law]) META[p.law].clears = META[p.law].clears.concat(p.ids);
+    });
+    return META;
+  }
+  // { branchId: [optionId, ...] }
   function branches() {
-    if (BRANCHES) return BRANCHES;
-    BRANCHES = {};
-    (function walkAll(nodes) {
-      nodes.forEach(function (n) {
-        if (n.t !== 'branch') return;
-        BRANCHES[n.id] = n.options.map(function (o) { return o.id; });
-        n.options.forEach(function (o) { walkAll(o.nodes); });
-      });
-    })(R.STOPS.reduce(function (all, st) { return all.concat(st.nodes); }, []));
-    return BRANCHES;
+    var meta = branchMeta(), out = {};
+    Object.keys(meta).forEach(function (id) { out[id] = meta[id].options; });
+    return out;
+  }
+  // The one-turn answers asked at any of these stops.
+  function turnAnswers(stopIds) {
+    var meta = branchMeta();
+    return Object.keys(meta).filter(function (id) {
+      return meta[id].turn && meta[id].stops.some(function (s) { return stopIds.indexOf(s) >= 0; });
+    });
   }
 
   function stopItem(s, ctx) {
     var held = s.holder ? (ctx.choices[s.holder] || null) : null;
     return {
       id: s.id, title: s.title, short: s.short || s.title, numeral: s.numeral || '', mark: s.mark || '',
-      gist: s.gist || '', group: s.group, holder: held
+      group: s.group, holder: held
     };
   }
 
@@ -180,26 +243,6 @@
     });
   }
 
-  // The turn as phases, with the Company Operation offices gathered under one heading.
-  function turnMap(ctx) {
-    ctx = normalize(ctx);
-    var out = [], ops = null;
-    stops(ctx.settings).forEach(function (s) {
-      if (s.group === 'ops') {
-        if (!ops) {
-          ops = { kind: 'ops', numeral: 'IV', title: 'Company Operation', gist: 'Each office acts in turn, left to right along the ribbon.', items: [] };
-          out.push(ops);
-        }
-        ops.items.push(stopItem(s, ctx));
-      } else if (s.group === 'turn') {
-        var item = stopItem(s, ctx);
-        item.kind = 'phase';
-        out.push(item);
-      }
-    });
-    return out;
-  }
-
   function neighbours(id, ctx) {
     ctx = normalize(ctx);
     var seq = sequence(ctx.settings);
@@ -207,13 +250,16 @@
       var s = findStop(sid, ctx.settings);
       return { id: sid, title: s.short || s.title, label: label || '' };
     }
-    if (id === 'turn') return { prev: null, next: ref('setup', 'Start') };
-    if (id === 'setup') return { prev: ref('turn', ''), next: ref(seq[0], 'Begin the turn') };
+    // The London Season is skipped on the first turn, so the game opens on the Family phase.
+    if (id === 'setup') return { prev: null, next: ref('family', 'Begin The Game') };
+    if (id === 'scoring') return { prev: ref(seq[seq.length - 1], ''), next: null };
     var i = seq.indexOf(id);
     if (i < 0) return { prev: null, next: null };
+    var last = i === seq.length - 1;
     return {
       prev: i > 0 ? ref(seq[i - 1], '') : null,
-      next: i < seq.length - 1 ? ref(seq[i + 1], 'Next') : ref(seq[0], 'Next turn')
+      next: !last ? ref(seq[i + 1], 'Next')
+        : ctx.choices['last-turn'] === 'yes' ? ref('scoring', 'The game is over') : ref(seq[0], 'Next turn')
     };
   }
 
@@ -227,10 +273,22 @@
   }
 
   function favorView(f, ctx) {
-    if (!visible(f.only, ctx.settings)) return null;
+    if (!visible(f.only, ctx)) return null;
     var dereg = ctx.settings.dereg === 'on' && f.costDereg !== undefined;
     var cost = dereg ? f.costDereg : pick(f.cost, ctx.climate);
     if (cost === null || cost === undefined) return null;
+    // What the climate decides about this favor: its price, or only whether it is on offer.
+    var clim = '';
+    if (!dereg && isBy(f.cost)) {
+      var labels = {}, offered = 0;
+      CLIMATE_IDS.forEach(function (c) {
+        var x = f.cost.byClimate[c];
+        if (x === null || x === undefined) return;
+        offered++;
+        labels[costLabel(x)] = true;
+      });
+      clim = Object.keys(labels).length > 1 ? 'price' : offered < CLIMATE_IDS.length ? 'offer' : '';
+    }
     var v = {
       text: pick(f.text, ctx.climate),
       label: costLabel(cost),
@@ -240,34 +298,29 @@
       note: f.note || '',
       x: f.x || '',
       dereg: dereg,
-      varies: !dereg && (isBy(f.cost) || isBy(f.text)),
-      alts: []
+      clim: clim,
+      diff: diffOf(f.only, ctx)
     };
     if (f.costDereg !== undefined && !dereg && ctx.settings.dereg === 'possible') v.note = (v.note ? v.note + ' ' : '') + 'Under Deregulation this becomes ' + costLabel(f.costDereg).toLowerCase() + '.';
-    if (v.varies) {
-      v.alts = CLIMATES.map(function (c) {
-        return {
-          id: c.id, name: c.name, current: c.id === ctx.climate,
-          label: costLabel(pick(f.cost, c.id)),
-          text: isBy(f.text) ? (pick(f.text, c.id) || '') : ''
-        };
-      });
-    }
     return v;
   }
 
   // ------------------------------------------------------------ nodes
 
+  // Lines of a step: [{ text, diff }], diff naming the difficulty a line is there for.
   function items(list, ctx) {
     return (list || []).filter(function (it) {
-      return typeof it === 'string' || visible(it.only, ctx.settings);
-    }).map(function (it) { return typeof it === 'string' ? it : it.text; });
+      return typeof it === 'string' || visible(it.only, ctx);
+    }).map(function (it) {
+      return typeof it === 'string' ? { text: it, diff: '' } : { text: it.text, diff: diffOf(it.only, ctx) };
+    });
   }
 
   function stepView(n, ctx, nid) {
     var c = ctx.climate;
     var v = {
       kind: 'step', nid: nid, who: n.who, title: n.title,
+      diff: diffOf(n.only, ctx),
       text: pick(n.text, c) || '',
       steps: items(pick(n.steps, c), ctx),
       list: items(pick(n.list, c), ctx),
@@ -277,22 +330,16 @@
         .filter(function (t) { return !!t.text; }),
       notes: items(n.notes, ctx),
       silent: n.silent || '',
+      link: n.link ? { to: n.link.to, label: n.link.label } : null,
       favors: (n.favors || []).map(function (f) { return favorView(f, ctx); }).filter(Boolean)
     };
-    var parts = [];
-    if (isBy(n.text)) parts.push('text');
-    if (isBy(n.steps)) parts.push('steps');
-    if (isBy(n.list)) parts.push('list');
-    if (n.ladder && isBy(n.ladder.rungs)) parts.push('rungs');
-    v.varies = parts.length > 0;
-    v.alts = !v.varies ? [] : CLIMATES.map(function (cl) {
-      var lines = [];
-      if (isBy(n.text)) lines.push(pick(n.text, cl.id));
-      if (isBy(n.steps)) lines = lines.concat(items(pick(n.steps, cl.id), ctx));
-      if (isBy(n.list)) lines = lines.concat(items(pick(n.list, cl.id), ctx));
-      if (n.ladder && isBy(n.ladder.rungs)) lines = lines.concat(pick(n.ladder.rungs, cl.id));
-      return { id: cl.id, name: cl.name, current: cl.id === c, lines: lines };
-    });
+    // One thing to do is a sentence, not a list.
+    if (!v.text && v.steps.length + v.list.length === 1 && !(v.steps[0] || v.list[0]).diff) {
+      v.text = (v.steps[0] || v.list[0]).text;
+      v.steps = [];
+      v.list = [];
+    }
+    v.varies = isBy(n.text) || isBy(n.steps) || isBy(n.list) || !!(n.ladder && isBy(n.ladder.rungs));
     // What the climate decides on this card. The page uses it to flag cards that just changed.
     var favVaries = (n.favors || []).some(function (f) { return isBy(f.cost) || isBy(f.text); });
     v.sig = (v.varies || favVaries)
@@ -302,27 +349,91 @@
   }
 
   // A setting the scenario fixes outright is not shown at all; one it narrows offers only what is left.
+  //   lead  how to choose, shown before the control      help  about what is chosen, shown after it
   function settingView(n, ctx, nid) {
-    var def = R.SETTINGS[n.key], value = ctx.settings[n.key], allow = allowed(n.key, ctx.settings);
+    var def = rulesFor(ctx.settings).settings[n.key], value = ctx.settings[n.key], allow = allowed(n.key, ctx.settings);
     if (allow && allow.length < 2) return null;
     return {
-      kind: 'setting', nid: nid, key: n.key, label: def.label, type: def.type, help: def.help || '', value: value,
+      kind: 'setting', nid: nid, key: n.key, label: def.label, type: def.type,
+      lead: n.lead || def.lead || '', help: def.help || '', value: value,
       options: def.type === 'choice'
         ? def.options.filter(function (o) { return !allow || allow.indexOf(o[0]) >= 0; })
-          .map(function (o) { return { value: o[0], label: o[1], selected: o[0] === value }; })
+          .map(function (o) { return { value: o[0], label: o[1], selected: o[0] === value, diff: n.key === 'difficulty' ? o[0] : '' }; })
         : []
     };
   }
 
+  // Every setting the scenario leaves open, in order.
   function settingsModel(ctx) {
     ctx = normalize(ctx);
-    return Object.keys(R.SETTINGS).map(function (k) { return settingView({ key: k }, ctx, 'panel.' + k); }).filter(Boolean);
+    return Object.keys(R.SETTINGS).map(function (k) { return settingView({ key: k }, ctx, 'set.' + k); }).filter(Boolean);
+  }
+
+  // The Crown's family actions. It walks down its climate's list and never back: each pick offers what
+  // is left below the last one. A pick that matches the law's extra action is that extra action, and the
+  // Crown carries on for its own; an extra action still unused at the end is attempted then.
+  function planNodes(n, ctx, nid, counter) {
+    var out = [];
+    var rungs = pick(n.rungs, ctx.climate);
+    var chart = rungs.map(function (a) { return n.actions[a].label; });
+    var lawAct = n.law ? ctx.choices[n.law] : null;
+    if (!lawAct || !n.actions[lawAct]) lawAct = null;
+    var lawUsed = false, lawRuledOut = false, own = 0, pos = 0, taken = 0, open = false, stopped = false;
+
+    function numbered(def, snid) {
+      var v = stepView(def, ctx, snid);
+      v.num = ++counter.n;
+      return v;
+    }
+    function actionStep(a, note, snid) {
+      var def = n.actions[a];
+      var s = { t: 'step', who: 'crown', title: 'Action #' + (taken + 1) + ': ' + def.name };
+      ['text', 'steps', 'list', 'ladder', 'ties'].forEach(function (k) { if (def[k]) s[k] = def[k]; });
+      if (note) s.notes = [note];
+      return numbered(s, snid);
+    }
+    function info(def, snid) {
+      return numbered({ t: 'step', who: 'table', title: def.title, text: def.text }, snid);
+    }
+
+    while (own < n.own && pos < rungs.length) {
+      var rest = rungs.slice(pos), options = [];
+      rest.forEach(function (a) { if (options.indexOf(a) < 0) options.push(a); });
+      var id = n.id + '-' + (taken + 1), chosen = ctx.choices[id];
+      if (chosen !== 'none' && options.indexOf(chosen) < 0) chosen = null;
+      var b = {
+        kind: 'branch', nid: nid + '.' + (taken + 1), id: id, q: 'Action #' + (taken + 1) + ': ' + n.q,
+        lead: n.lead || '', hint: '', echo: false, turn: true, plain: false, selected: chosen || null, chart: chart,
+        options: options.map(function (a) { return { id: a, label: n.actions[a].label, selected: a === chosen }; })
+          .concat([{ id: 'none', label: n.none, selected: chosen === 'none' }]),
+        nodes: []
+      };
+      out.push(b);
+      if (!chosen) { open = true; break; }
+      if (chosen === 'none') {
+        b.nodes.push(info(n.stopped, b.nid + '.x'));
+        // Ruling out everything left on the list rules the law's action out too, if it was among them.
+        lawRuledOut = options.indexOf(lawAct) >= 0;
+        stopped = true;
+        break;
+      }
+      var isLaw = !!lawAct && !lawUsed && chosen === lawAct;
+      b.nodes.push(actionStep(chosen, isLaw ? n.lawTaken : '', b.nid + '.a'));
+      if (isLaw) lawUsed = true; else own++;
+      taken++;
+      pos += rest.indexOf(chosen) + 1;
+    }
+    if (!open) {
+      if (!stopped && own < n.own) out.push(info(n.spent, nid + '.end'));
+      if (lawAct && !lawUsed && !lawRuledOut) out.push(actionStep(lawAct, n.lawLast, nid + '.law'));
+    }
+    return out;
   }
 
   function walk(nodes, ctx, prefix, counter) {
     var out = [];
     nodes.forEach(function (n, i) {
-      if (!visible(n.only, ctx.settings)) return;
+      if (!visible(n.only, ctx)) return;
       var nid = prefix + '.' + i;
       if (n.t === 'step') {
         var s = stepView(n, ctx, nid);
@@ -332,7 +443,10 @@
         var chosen = ctx.choices[n.id];
         if (!n.options.some(function (o) { return o.id === chosen; })) chosen = null;
         var b = {
-          kind: 'branch', nid: nid, id: n.id, q: n.q, hint: n.hint || '', echo: !!n.echo, selected: chosen,
+          kind: 'branch', nid: nid, id: n.id, q: n.q, lead: n.lead || '', hint: n.hint || '', echo: !!n.echo, turn: !!n.turn,
+          // A plain question has nothing under any of its answers: other steps read the answer instead.
+          plain: n.options.every(function (o) { return !o.nodes.length; }),
+          selected: chosen,
           options: n.options.map(function (o) { return { id: o.id, label: o.label, selected: o.id === chosen }; }),
           nodes: []
         };
@@ -340,12 +454,17 @@
           if (o.id === chosen) b.nodes = walk(o.nodes, ctx, nid + '.' + oi, counter);
         });
         out.push(b);
+      } else if (n.t === 'plan') {
+        out = out.concat(planNodes(n, ctx, nid, counter));
       } else if (n.t === 'setting') {
         var sv = settingView(n, ctx, nid);
         if (sv) out.push(sv);
       } else if (n.t === 'tool') {
         var t = { kind: 'tool', nid: nid, tool: n.tool, title: n.title || '' };
         if (t.title) t.num = ++counter.n;
+        if (n.tool === 'shift') t.shift = shiftModel(ctx.shift, ctx.climate);
+        if (n.tool === 'lawpick') t.laws = lawsModel(ctx);
+        if (n.tool === 'vote') t.vote = voteModel(n, ctx);
         out.push(t);
       }
     });
@@ -362,10 +481,12 @@
     if (s.group === 'ops') eyebrow = 'IV \u00b7 Company Operation \u00b7 office ' + (ops.indexOf(id) + 1) + ' of ' + ops.length;
     else if (s.group === 'turn') eyebrow = s.numeral ? 'Phase ' + s.numeral : s.id === 'firms' ? 'Between Family and Hiring' : 'Before the London Season';
     else if (s.group === 'ref') eyebrow = 'Reference';
+    else if (s.group === 'end') eyebrow = 'After the last turn';
     else eyebrow = 'Before play';
     var nb = neighbours(id, ctx);
     return {
       id: id, title: s.title, numeral: s.numeral || '', group: s.group, eyebrow: eyebrow, intro: s.intro || '',
+      notice: (s.notice || []).slice(),
       climate: ctx.climate, climateName: climateName(ctx.climate),
       position: seq.indexOf(id), count: seq.length,
       prev: nb.prev, next: nb.next,
@@ -406,8 +527,17 @@
       standing: standing, successes: successes, failures: failures, moves: moves
     };
   }
-  function countSuccesses(dice) {
-    return dice.filter(function (d) { return d <= 2; }).length;
+
+  function shiftModel(shiftState, climate) {
+    shiftState = shiftState || {};
+    var standing = typeof shiftState.standing === 'number' ? shiftState.standing : null;
+    var successes = typeof shiftState.successes === 'number' ? shiftState.successes : null;
+    return {
+      climate: climate, climateName: climateName(climate),
+      standing: standing, successes: successes,
+      applied: shiftState.applied || null,
+      result: standing !== null && successes !== null ? climateShift(climate, standing, successes) : null
+    };
   }
 
   // ------------------------------------------------------------ the voting plan
@@ -420,7 +550,8 @@
   function other(vote) { return vote === 'for' ? 'against' : 'for'; }
 
   // answer: true / false for laws that ask a question, otherwise ignored.
-  function lawVerdict(law, climate, answer) {
+  // choices: the answers given so far. A law that asks who holds an office reads the answer from there.
+  function lawVerdict(law, climate, answer, choices) {
     if (law.special) return { kind: 'special', vote: null, text: law.special };
     if (law.for) {
       var forNames = law.for.map(climateName);
@@ -430,7 +561,12 @@
         forIn: forNames, againstIn: againstNames
       };
     }
-    var v = { kind: 'ask', vote: null, question: law.ask, ifYes: law.yes, ifNo: other(law.yes), answer: null };
+    var v = { kind: 'ask', vote: null, question: law.ask, ifYes: law.yes, ifNo: other(law.yes), answer: null, known: '' };
+    var held = law.holder && choices ? choices[law.holder] : null;
+    if (held) {
+      answer = held === 'crown';
+      v.known = law.ask.replace(/^Is the Crown (.*)\?$/, answer ? 'The Crown is $1.' : 'The Crown is not $1.');
+    }
     if (answer === true || answer === false) {
       v.answer = answer;
       v.vote = answer ? law.yes : other(law.yes);
@@ -438,48 +574,50 @@
     return v;
   }
 
-  function lawsModel(lawState, climate) {
-    lawState = lawState || {};
-    var chosen = findLaw(lawState.id);
+  // The laws to choose from, each with the Crown's vote at a glance, and the one chosen.
+  function lawsModel(ctx) {
+    var chosen = findLaw(ctx.choices.law);
     return {
-      climate: climate, climateName: climateName(climate),
+      climate: ctx.climate, climateName: climateName(ctx.climate),
       laws: R.LAWS.map(function (l) {
-        var q = lawVerdict(l, climate, null);
+        var q = lawVerdict(l, ctx.climate, null);
         return {
           id: l.id, name: l.name, dilemma: !!l.dilemma, selected: !!chosen && chosen.id === l.id,
           quick: q.kind === 'climate' ? q.vote : q.kind === 'ask' ? 'ask' : 'special'
         };
       }),
-      selected: chosen ? {
-        id: chosen.id, name: chosen.name, dilemma: !!chosen.dilemma, note: chosen.note || '',
-        verdict: lawVerdict(chosen, climate, lawState.answer)
-      } : null
+      selected: chosen ? { id: chosen.id, name: chosen.name, dilemma: !!chosen.dilemma } : null
     };
   }
 
-  function shiftModel(shiftState, climate) {
-    shiftState = shiftState || {};
-    var standing = typeof shiftState.standing === 'number' ? shiftState.standing : null;
-    var successes = typeof shiftState.successes === 'number' ? shiftState.successes : null;
+  // How the Crown votes on the chosen law, and the extra votes its treasury buys.
+  function voteModel(n, ctx) {
+    var law = findLaw(ctx.choices.law);
+    var said = ctx.choices['law-answer'];
+    var money = n.money ? ctx.choices[n.money] : null;
+    var known = !!n.votes && money !== null && money !== undefined && n.votes[money] !== undefined;
     return {
-      climate: climate, climateName: climateName(climate),
-      standing: standing, successes: successes, dice: shiftState.dice || null,
-      applied: shiftState.applied || null,
-      result: standing !== null && successes !== null ? climateShift(climate, standing, successes) : null
+      law: law ? { id: law.id, name: law.name, dilemma: !!law.dilemma, note: law.note || '', most: /\bmost\b/.test(law.ask || '') ? R.MOST_NOTE : '' } : null,
+      verdict: law ? lawVerdict(law, ctx.climate, said === 'yes' ? true : said === 'no' ? false : null, ctx.choices) : null,
+      asked: known, extra: known ? n.votes[money] : 0,
+      list: items(n.list, ctx)
     };
   }
 
   // ------------------------------------------------------------ plain text (command line, checks)
 
-  function plain(s) { return String(s).replace(/\*/g, ''); }
+  function plain(s) { return String(s).replace(/\*/g, '').replace(/\{(1-2|3-4|5-6|5\+)\}/g, '[$1]'); }
+  function tag(d) { return d ? '[' + d.toUpperCase() + '] ' : ''; }
 
   function toText(v) {
     var out = [];
     out.push(v.title.toUpperCase() + '   [' + v.eyebrow + ' | climate: ' + v.climateName + ']');
     if (v.intro) out.push(plain(v.intro));
+    (v.notice || []).forEach(function (s) { out.push('  (' + plain(s) + ')'); });
     function favLine(f, pad) {
-      out.push(pad + '  ' + (f.must ? '[MUST] ' : '') + '[' + f.label + '] ' + plain(f.text) +
-        (f.x ? ' ' + f.x : '') + (f.note ? ' ' + f.note : ''));
+      out.push(pad + '  ' + tag(f.diff) + (f.must ? '[MUST] ' : '') + '[' + f.label + '] ' + plain(f.text) +
+        (f.x ? ' ' + f.x : '') + (f.note ? ' ' + f.note : '') +
+        (f.clim === 'price' ? ' (price dictated by climate)' : f.clim === 'offer' ? ' (availability dictated by climate)' : ''));
     }
     function nodes(list, depth) {
       var pad = new Array(depth + 1).join('    ');
@@ -487,36 +625,58 @@
         if (n.kind === 'step') {
           var who = n.who === 'crown' ? 'CROWN' : n.who === 'you' ? 'YOU' : 'TABLE';
           out.push('');
-          out.push(pad + n.num + '. ' + who + ': ' + n.title);
+          out.push(pad + n.num + '. ' + tag(n.diff) + who + ': ' + n.title);
           if (n.text) out.push(pad + '   ' + plain(n.text));
-          n.steps.forEach(function (s, i) { out.push(pad + '   ' + (i + 1) + ') ' + plain(s)); });
+          n.steps.forEach(function (s, i) { out.push(pad + '   ' + (i + 1) + ') ' + tag(s.diff) + plain(s.text)); });
+          n.list.forEach(function (s) { out.push(pad + '   - ' + tag(s.diff) + plain(s.text)); });
           if (n.ladder) {
             if (n.ladder.lead) out.push(pad + '   ' + n.ladder.lead + ':');
             n.ladder.rungs.forEach(function (r, i) { out.push(pad + '   ' + (i + 1) + '> ' + plain(r)); });
             if (n.ladder.end) out.push(pad + '   else: ' + n.ladder.end);
           }
-          n.list.forEach(function (s) { out.push(pad + '   - ' + plain(s)); });
           if (n.table) n.table.rows.forEach(function (r) { out.push(pad + '   | ' + r.join(' | ')); });
           n.ties.forEach(function (t) { out.push(pad + '   tie: ' + t.text); });
-          n.notes.forEach(function (s) { out.push(pad + '   note: ' + plain(s)); });
+          n.notes.forEach(function (s) { out.push(pad + '   note: ' + tag(s.diff) + plain(s.text)); });
           if (n.silent) out.push(pad + '   not in the Handbook: ' + n.silent);
+          if (n.link) out.push(pad + '   -> ' + n.link.label);
           if (n.favors.length) {
             out.push(pad + '   favors:');
             n.favors.forEach(function (f) { favLine(f, pad + ' '); });
           }
         } else if (n.kind === 'branch') {
           out.push('');
+          if (n.lead) out.push(pad + '  (' + plain(n.lead) + ')');
           out.push(pad + '? ' + n.q + '  ' + n.options.map(function (o) {
             return o.selected ? '[' + o.label + ']' : o.label;
           }).join(' / '));
           nodes(n.nodes, depth + 1);
         } else if (n.kind === 'setting') {
           out.push('');
+          if (n.lead) out.push(pad + '  (' + plain(n.lead) + ')');
           out.push(pad + '* ' + n.label + ': ' + (n.type === 'switch' ? (n.value ? 'yes' : 'no')
             : n.options.filter(function (o) { return o.selected; })[0].label));
+          if (n.help) out.push(pad + '  ' + plain(n.help));
         } else if (n.kind === 'tool') {
           out.push('');
-          out.push(pad + (n.num ? n.num + '. ' : '') + 'TOOL: ' + (n.title || n.tool));
+          if (n.tool === 'lawpick') {
+            out.push(pad + '? Which law is on the table?  ' + (n.laws.selected ? '[' + n.laws.selected.name + ']' : '(none chosen)'));
+          } else if (n.tool === 'vote') {
+            var m = n.vote, vd = m.verdict;
+            out.push(pad + n.num + '. CROWN: ' + n.title);
+            if (!m.law) out.push(pad + '   Choose the law to see how the Crown votes.');
+            else if (vd.kind === 'special') out.push(pad + '   ' + m.law.name + ': ' + plain(vd.text));
+            else if (vd.vote) out.push(pad + '   ' + m.law.name + ': ' + (vd.known ? vd.known + ' The' : 'the') + ' Crown votes ' + vd.vote.toUpperCase() + '.');
+            else out.push(pad + '   ' + m.law.name + ': ' + vd.question + '  Yes -> ' + vd.ifYes.toUpperCase() + ', No -> ' + vd.ifNo.toUpperCase() + '.');
+            if (m.law && m.law.note) out.push(pad + '   note: ' + plain(m.law.note));
+            m.list.forEach(function (s) { out.push(pad + '   - ' + plain(s.text)); });
+            out.push(pad + '   - ' + (m.asked ? 'Extra votes for its treasury: ' + m.extra + '.' : 'Extra votes for its treasury: answer the question above.'));
+          } else if (n.tool === 'shift') {
+            out.push(pad + n.num + '. EVERYONE: ' + n.title);
+            out.push(pad + '   Roll six dice. Each [1-2] is a success.');
+            if (n.shift.result) out.push(pad + '   The climate ' + (n.shift.result.changed ? 'becomes ' : 'stays at ') + climateName(n.shift.result.end) + '.');
+          } else {
+            out.push(pad + (n.num ? n.num + '. ' : '') + 'FIGURE: ' + (n.title || n.tool));
+          }
         }
       });
     }
@@ -536,15 +696,15 @@
     startValue: startValue,
     stopTitle: stopTitle,
     branches: branches,
+    branchMeta: branchMeta,
+    turnAnswers: turnAnswers,
     settingsModel: settingsModel,
     sequence: sequence,
     resolveStop: resolveStop,
     ribbon: ribbon,
-    turnMap: turnMap,
     neighbours: neighbours,
     view: view,
     climateShift: climateShift,
-    countSuccesses: countSuccesses,
     findLaw: findLaw,
     lawVerdict: lawVerdict,
     lawsModel: lawsModel,

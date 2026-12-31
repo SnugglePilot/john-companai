@@ -29,6 +29,17 @@
   --gain-line: #a3bce6;
   --shade: rgba(20, 27, 51, 0.45);
 
+  /* A roll: success, failure, critical failure. */
+  --ok: #1f7a3d;
+  --warn: #b26a00;
+  --crit: #b3261e;
+
+  /* The four difficulties, for anything a difficulty changes. */
+  --easy: #0f766e;     --easy-soft: #d6eeea;
+  --normal: #4b5a73;   --normal-soft: #dfe4ee;
+  --hard: #a3219b;     --hard-soft: #f5def3;
+  --expert: #86124f;   --expert-soft: #f4dae6;
+
   --bull: #7a1c2c;     --bull-on: #ffffff;    --bull-ink: #7a1c2c;    --bull-soft: #f0dce0;
   --stag: #c9982c;     --stag-on: #1c1503;    --stag-ink: #6f5208;    --stag-soft: #f4ead0;
   --lion: #c22f29;     --lion-on: #ffffff;    --lion-ink: #a3221b;    --lion-soft: #f7dfdc;
@@ -64,6 +75,15 @@
     --gain-line: #2f4c82;
     --shade: rgba(0, 0, 0, 0.6);
 
+    --ok: #58c27c;
+    --warn: #f0b24a;
+    --crit: #ff8a80;
+
+    --easy: #5fd0c5;     --easy-soft: #12302f;
+    --normal: #a9b6d0;   --normal-soft: #222a40;
+    --hard: #ef8fe8;     --hard-soft: #3a1838;
+    --expert: #f58bbd;   --expert-soft: #3d1528;
+
     --bull: #a8394c;     --bull-on: #ffffff;    --bull-ink: #ee96a5;    --bull-soft: #35161d;
     --stag: #d6a83e;     --stag-on: #1c1503;    --stag-ink: #e6c069;    --stag-soft: #332a12;
     --lion: #cf3b34;     --lion-on: #ffffff;    --lion-ink: #ff958d;    --lion-soft: #3b1a19;
@@ -92,6 +112,15 @@
   --gain-soft: #172a4d;
   --gain-line: #2f4c82;
   --shade: rgba(0, 0, 0, 0.6);
+
+  --ok: #58c27c;
+  --warn: #f0b24a;
+  --crit: #ff8a80;
+
+  --easy: #5fd0c5;     --easy-soft: #12302f;
+  --normal: #a9b6d0;   --normal-soft: #222a40;
+  --hard: #ef8fe8;     --hard-soft: #3a1838;
+  --expert: #f58bbd;   --expert-soft: #3d1528;
 
   --bull: #a8394c;     --bull-on: #ffffff;    --bull-ink: #ee96a5;    --bull-soft: #35161d;
   --stag: #d6a83e;     --stag-on: #1c1503;    --stag-ink: #e6c069;    --stag-soft: #332a12;
@@ -199,7 +228,7 @@ button, select { font: inherit; color: inherit; }
   max-width: 84.5rem; margin: 0 auto;
   display: grid; grid-template-columns: 22rem minmax(0, 1fr);
 }
-.col { min-width: 0; padding: 2rem 1.25rem 0 2.75rem; }
+.col { min-width: 0; padding: 2rem 1.25rem 2.5rem 2.75rem; }
 .scrim { display: none; }
 
 /* ------------------------------------------------------------------ the ribbon (navigation) */
@@ -256,18 +285,10 @@ button, select { font: inherit; color: inherit; }
 .rib__tag--vacant { border: 1px dashed var(--line-strong); color: var(--ink-3); }
 
 .panel { border-top: 1px solid var(--line); padding-top: 1.2rem; display: grid; gap: 0.7rem; }
-.panel .rib__head { margin-bottom: 0; }
 .panel > * { margin-left: 0.5rem; }
-.panel > .rib__head { margin-left: 0.5rem; }
-.pick { display: grid; gap: 0.25rem; }
-.pick__label { font-size: 0.85rem; color: var(--ink-2); }
-.pick__select {
-  width: 100%; min-height: 2.5rem; padding: 0.35rem 0.5rem;
-  background: var(--card); border: 1.5px solid var(--line-strong); border-radius: 5px;
-}
+.panel__reset { justify-self: start; }
 .panel__ask { font-size: 0.92rem; }
 .panel__row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.panel .switch__label { font-size: 0.92rem; }
 
 /* ------------------------------------------------------------------ a stop */
 
@@ -287,6 +308,13 @@ button, select { font: inherit; color: inherit; }
   margin-top: 0.8rem; max-width: 36rem;
   font: italic 400 1.12rem/1.45 var(--serif); color: var(--ink-2);
 }
+/* The small print, on the Setup page only. */
+.notice {
+  margin-top: 1.1rem; max-width: 40rem; padding: 0.6rem 0.85rem;
+  border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 4px;
+  font-size: 0.85rem; color: var(--ink-3);
+}
+.notice p + p { margin-top: 0.35rem; }
 
 /* The flow: a rail down the left, a mark on it for every step, a diamond for every question. */
 .flow, .arm { position: relative; display: grid; gap: 1rem; }
@@ -345,10 +373,18 @@ button, select { font: inherit; color: inherit; }
 .card__text { margin-bottom: 0.6rem; }
 .card > :last-child { margin-bottom: 0; }
 
-.steps { padding-left: 1.5rem; margin-bottom: 0.7rem; }
-.steps li { padding-left: 0.2rem; }
-.steps li + li { margin-top: 0.35rem; }
-.steps li::marker { font-weight: 700; color: var(--ink-2); }
+/* Things to do, one to a line, each in a block of its own: a diamond when the order is free, a number when it is not. */
+.acts { list-style: none; padding: 0; margin-bottom: 0.75rem; display: grid; gap: 0.3rem; counter-reset: act; }
+.acts > li {
+  counter-increment: act;
+  display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); column-gap: 0.5rem; align-items: baseline;
+  padding: 0.42rem 0.7rem; border-radius: 4px; background: var(--sunk);
+}
+.acts > li::before { content: "\25C6"; font-size: 0.72rem; color: var(--ink-3); text-align: center; position: relative; top: -0.15em; }
+.acts__text { min-width: 0; }
+.acts--num > li::before { content: counter(act); font-size: inherit; font-weight: 700; color: var(--ink-2); text-align: left; top: 0; }
+/* A plain-rules card has no ground of its own, so its blocks take the card colour to stand off the page. */
+.step--table .acts > li, .step--table .ladder__rungs li { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
 
 /* A list of preferences, drawn as a staircase: take the first step you can stand on. */
 .ladder { margin-bottom: 0.75rem; }
@@ -369,10 +405,32 @@ button, select { font: inherit; color: inherit; }
 .ladder__rungs li:nth-child(n + 5) { margin-left: 3.6rem; }
 .ladder__end { margin-top: 0.4rem; font: italic 400 0.95rem/1.4 var(--serif); color: var(--ink-2); }
 
-.points { list-style: none; padding: 0; margin-bottom: 0.7rem; }
-.points li { position: relative; padding-left: 1.1rem; }
-.points li + li { margin-top: 0.35rem; }
-.points li::before { content: ""; position: absolute; left: 0; top: 0.72em; width: 0.5rem; height: 2px; background: var(--ink-3); }
+/* A roll result: the two die faces that give it. */
+.roll { display: inline-flex; align-items: center; gap: 0.14em; vertical-align: -0.24em; margin-right: 0.2em; }
+.roll__die { width: 1.22em; height: 1.22em; flex: none; }
+.roll--ok { --r: var(--ok); }
+.roll--warn { --r: var(--warn); }
+.roll--crit { --r: var(--crit); }
+.roll__face { fill: var(--r); }
+.roll__pip { fill: var(--card); }
+.roll__more { font-weight: 700; line-height: 1; color: var(--r); }
+
+/* Whatever the difficulty changes: its own colour behind it and its name in front. */
+.is-diff--easy, .diff--easy, [data-diff="easy"] { --d: var(--easy); --d-soft: var(--easy-soft); }
+.is-diff--normal, .diff--normal, [data-diff="normal"] { --d: var(--normal); --d-soft: var(--normal-soft); }
+.is-diff--hard, .diff--hard, [data-diff="hard"] { --d: var(--hard); --d-soft: var(--hard-soft); }
+.is-diff--expert, .diff--expert, [data-diff="expert"] { --d: var(--expert); --d-soft: var(--expert-soft); }
+.diff {
+  font: 700 0.64rem/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  background: var(--d); color: var(--card); padding: 0.15rem 0.35rem; border-radius: 3px;
+  position: relative; top: -0.08em; margin-right: 0.15rem;
+}
+.acts > li.is-diff, .step--table .acts > li.is-diff, .favor.is-diff, .note.is-diff {
+  background: var(--d-soft); box-shadow: inset 4px 0 0 var(--d);
+}
+.note.is-diff { border-left: 0; padding: 0.42rem 0.7rem; border-radius: 4px; color: var(--ink); }
+.favor.is-diff { padding: 0.42rem 0.5rem 0.42rem 0.7rem; border-radius: 4px; }
+.step.is-diff > .card { background: var(--d-soft); border-left: 7px solid var(--d); }
 
 .mini { border-collapse: collapse; margin: 0.2rem 0 0.7rem; font-size: 0.95rem; }
 .mini th, .mini td { text-align: left; padding: 0.3rem 1.4rem 0.3rem 0; border-bottom: 1px solid var(--line); }
@@ -439,25 +497,16 @@ button, select { font: inherit; color: inherit; }
   position: relative; top: -0.08em;
 }
 .favor__x { color: var(--ink-3); font-size: 0.92rem; }
-.favor__alts { display: flex; flex-wrap: wrap; gap: 0.1rem 0.7rem; margin-top: 0.25rem; font-size: 0.78rem; color: var(--ink-3); }
-.favor__alt { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
-.favor__alt.is-current { color: var(--ink); font-weight: 700; }
-
-.alts { margin-top: 0.8rem; font-size: 0.92rem; }
-.alts summary { cursor: pointer; color: var(--ink-2); padding: 0.25rem 0; width: fit-content; }
-.alts summary:hover { color: var(--ink); }
-.alts__list { list-style: none; padding: 0; margin-top: 0.4rem; display: grid; gap: 0.2rem; }
-.alts__row { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); column-gap: 0.6rem; padding: 0.35rem 0.5rem; border-radius: 4px; }
-.alts__row.is-current { background: var(--c-soft); }
-.alts__name { display: flex; align-items: center; gap: 0.35rem; font-weight: 700; align-self: start; }
-.alts__line { display: block; }
-.alts__line + .alts__line { margin-top: 0.15rem; }
+.favor__clim { font-style: italic; font-size: 0.82rem; color: var(--ink-3); white-space: nowrap; }
 
 /* ------------------------------------------------------------------ questions and settings */
 
 .branch__body, .setting__body { min-width: 0; padding-top: 0.3rem; }
 .branch__q, .setting__label { font: 700 1.14rem/1.3 var(--serif); margin-bottom: 0.55rem; }
 .branch__hint, .setting__help { margin-top: 0.45rem; font-size: 0.88rem; color: var(--ink-3); }
+/* How to answer, read before the options. */
+.branch__lead, .setting__lead { margin: -0.3rem 0 0.55rem; font-size: 0.93rem; color: var(--ink-2); }
+.setting__body > .setting__lead:first-child { margin-top: 0; }
 
 .seg { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .seg__opt {
@@ -469,6 +518,13 @@ button, select { font: inherit; color: inherit; }
 .seg__opt:hover { border-color: var(--ink); }
 .seg__opt.is-on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .seg--num .seg__opt { min-width: 2.75rem; padding-inline: 0.4rem; }
+/* The difficulty buttons show the colour their badges will wear. */
+.seg__opt[data-diff]::before {
+  content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.45rem; border-radius: 2px;
+  background: var(--d);
+}
+.seg__opt[data-diff].is-on { background: var(--d); border-color: var(--d); color: var(--card); }
+.seg__opt[data-diff].is-on::before { background: currentColor; }
 
 .switch {
   appearance: none; cursor: pointer; background: none; border: 0; padding: 0.3rem 0;
@@ -496,64 +552,16 @@ button, select { font: inherit; color: inherit; }
 .btn:hover { border-color: var(--ink); }
 .btn--primary { background: var(--indigo); border-color: var(--indigo); color: var(--indigo-on); }
 .btn--primary:hover { border-color: var(--indigo); filter: brightness(1.08); }
-
-/* ------------------------------------------------------------------ the turn at a glance */
-
-.tool--bare { display: block; background: var(--paper); z-index: 1; }
-.map__list { list-style: none; padding: 0; position: relative; display: grid; gap: 0.2rem; }
-.map__list::before {
-  content: ""; position: absolute; top: 1.2rem; bottom: 1.2rem; left: calc(1.3rem - 1px); width: 2px; background: var(--line-strong);
-}
-.map__row {
-  position: relative;
-  display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); column-gap: 0.9rem; align-items: center;
-  padding: 0.4rem 0.6rem 0.4rem 0; border-radius: 5px; text-decoration: none;
-}
-a.map__row:hover, .map__office:hover { background: var(--sunk); }
-.map__num {
-  width: 2.6rem; height: 2.6rem; border-radius: 50%;
-  display: grid; place-items: center;
-  background: var(--card); border: 2px solid var(--ink);
-  font: 400 1.05rem/1 var(--serif);
-}
-.map__text { display: grid; }
-.map__title { font: 700 1.14rem/1.25 var(--serif); }
-.map__gist { font-size: 0.93rem; color: var(--ink-2); }
-.map__phase--ops > .map__row .map__num { background: var(--c); border-color: var(--c); color: var(--c-on); }
-.map__ops {
-  list-style: none; padding: 0.15rem 0 0.15rem 0.6rem; position: relative;
-  margin: 0.1rem 0 0.9rem calc(1.3rem - 4px);
-  border-left: 8px solid var(--c);
-  background: var(--paper);
-  display: grid; gap: 0.1rem;
-  counter-reset: office;
-}
-.map__ops::after {
-  content: ""; position: absolute; left: -8px; bottom: -10px; width: 8px; height: 10px;
-  background: var(--c); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 45%, 0 100%);
-}
-.map__office {
-  counter-increment: office;
-  display: grid; grid-template-columns: 1.4rem minmax(0, 11.5rem) minmax(0, 1fr); column-gap: 0.6rem; align-items: baseline;
-  padding: 0.4rem 0.6rem; border-radius: 5px; text-decoration: none;
-}
-.map__office::before { content: counter(office); font: 700 0.85rem/1 var(--sans); color: var(--ink-3); }
-.map__office .map__title { font-size: 1.02rem; }
-.map__loop { margin: 0.5rem 0 0 3.5rem; font: italic 400 0.98rem/1.4 var(--serif); color: var(--ink-2); }
+.card__go { margin-top: 0.75rem; }
+.card__go .btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* ------------------------------------------------------------------ climate shift, laws */
+
+.tool--bare { display: block; background: var(--paper); z-index: 1; }
 
 .field { margin-bottom: 0.9rem; }
 .field__label { font-weight: 700; margin-bottom: 0.4rem; }
 .field__hint { display: block; font-weight: 400; font-size: 0.86rem; color: var(--ink-3); }
-.field .btn { margin-top: 0.5rem; }
-.dice { display: flex; gap: 0.35rem; margin-bottom: 0.9rem; }
-.die {
-  width: 2.2rem; height: 2.2rem; display: grid; place-items: center;
-  border: 1.5px solid var(--line-strong); border-radius: 6px; background: var(--card);
-  font: 700 1.05rem/1 var(--sans); color: var(--ink-2);
-}
-.die--hit { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .shift { border-top: 1px solid var(--line); padding-top: 0.8rem; }
 .shift__moves { padding-left: 1.4rem; margin-bottom: 0.8rem; font-size: 0.95rem; }
 .shift__moves li { color: var(--ink-3); }
@@ -579,8 +587,16 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
 .verdict__q { font-weight: 700; margin-bottom: 0.45rem; }
 .verdict__text { font-size: 0.93rem; color: var(--ink-2); }
 .verdict .seg { margin-bottom: 0.5rem; }
+.verdict__lead { margin-bottom: 0.5rem; }
 
-.laws { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.3rem; margin-bottom: 0.8rem; }
+.laws { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 0.3rem; }
+/* The law once chosen: its name, and the way back to the list. */
+.lawpick__chosen {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+  padding: 0.55rem 0.6rem 0.55rem 0.9rem; border-radius: 5px;
+  background: var(--card); border: 1.5px solid var(--ink);
+}
+.lawpick__name { font: 700 1.14rem/1.3 var(--serif); margin-right: auto; }
 .law {
   appearance: none; cursor: pointer; text-align: left;
   display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem;
@@ -589,11 +605,9 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
   font-size: 0.95rem;
 }
 .law:hover { border-color: var(--ink); }
-.law.is-on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .law__q { font: 700 0.7rem/1 var(--sans); letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
 .law--for .law__q { color: var(--gain); }
 .law--against .law__q { color: var(--pay); }
-.law.is-on .law__q { color: inherit; }
 
 /* ------------------------------------------------------------------ the AI card figure */
 
@@ -612,7 +626,7 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
 .ai__calln { font: 700 12px var(--sans); fill: var(--indigo-on); }
 .ai__lead { fill: none; stroke: var(--indigo); stroke-width: 1.3; stroke-dasharray: 3 3; }
 
-/* ------------------------------------------------------------------ pager, colophon */
+/* ------------------------------------------------------------------ pager */
 
 .pager {
   position: sticky; bottom: 0; z-index: 5;
@@ -631,12 +645,6 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
 .pager__dir { font: 700 0.7rem/1 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.75; }
 .pager__to { font: 700 1.1rem/1.2 var(--serif); overflow-wrap: anywhere; }
 
-.colophon {
-  max-width: 45rem; padding: 1.5rem 0 2.5rem;
-  font-size: 0.85rem; color: var(--ink-3);
-}
-.colophon p + p { margin-top: 0.4rem; }
-
 /* A card whose content just changed with the climate. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes changed {
@@ -653,7 +661,7 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
 
 @media (min-width: 76rem) {
   .stop { max-width: none; }
-  .stop__head, .map, .figure { max-width: 45rem; }
+  .stop__head, .figure { max-width: 45rem; }
   .node { grid-template-columns: 2.4rem minmax(0, 1.7fr) minmax(17rem, 1fr); }
   .favors { grid-column: 3; grid-row: 1; margin-top: 0; align-self: start; }
   /* a tick from the step to its favors, so the pairing is plain */
@@ -663,7 +671,7 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
   }
   .favor { grid-template-columns: 4.9rem minmax(0, 1fr); column-gap: 0.6rem; }
   .favor__text { font-size: 0.97rem; }
-  .card--tool { grid-column: 2 / -1; }
+  .card--tool, .lawpick > .branch__body { grid-column: 2 / -1; }
   .pager { grid-template-columns: minmax(0, 15rem) minmax(0, 19rem); justify-content: space-between; }
 }
 
@@ -700,10 +708,10 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
   }
   .pager a { min-height: 4.1rem; padding: 0.4rem 0.55rem; }
   .pager__to { font-size: 0.92rem; letter-spacing: -0.01em; overflow-wrap: break-word; }
-  .colophon { padding-bottom: 7.5rem; }
 
   .layout { display: block; }
-  .col { padding: 1.4rem 1rem 0; }
+  /* Room at the foot for the fixed bar. */
+  .col { padding: 1.4rem 1rem 7.5rem; }
 
   .rib {
     position: fixed; z-index: 41; top: 0; bottom: 0; left: 0;
@@ -732,10 +740,6 @@ a.map__row:hover, .map__office:hover { background: var(--sunk); }
   .ladder__rungs li:nth-child(n + 5) { margin-left: 1.8rem; }
 
   .favor { grid-template-columns: 4.9rem minmax(0, 1fr); column-gap: 0.55rem; }
-  .alts__row { grid-template-columns: 1fr; row-gap: 0.15rem; }
-  .map__office { grid-template-columns: 1.2rem minmax(0, 1fr); }
-  .map__office .map__gist { grid-column: 2; }
-  .map__loop { margin-left: 3.1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
