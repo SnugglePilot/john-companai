@@ -10,6 +10,7 @@
  *              text    one lead sentence
  *              steps   things to do in order, one per line
  *              list    things to do or to know, one per line
+ *              callout something easily missed, to read before the lines: set apart above them
  *              ladder  a list of preferences: the first rung that applies wins
  *   branch   a question with options; each option holds its own steps (or none, for a plain question)
  *              lead    how to choose: shown before the options
@@ -2095,19 +2096,20 @@
           ]
         }),
         table('Deal the setup cards', {
+          callout: '*Take out the extra cards first.* Each scenario has 12 setup cards, plus 6 extra for games of five or six players. Set the 6 extra cards aside.',
           list: mode(
             [
               'Shuffle the 12 setup cards.',
               'Each of you draws 3, keeps 2 and gives 1 to the Crown.',
               'Do this twice, so that all three families hold 4.',
-              { only: EXPERT, text: 'The Crown also receives 3 extra setup cards.' }
+              { only: EXPERT, text: 'The Crown also receives 3 of the extra setup cards you set aside.' }
             ],
             [
               'Shuffle the 12 setup cards.',
               'Draw 3, keep 1 and give 2 to the Crown.',
               'Do this four times in all, so that you hold 4 and the Crown holds 8.',
               'Variant: deal the cards at random instead, 4 to you and 8 to the Crown.',
-              { only: EXPERT, text: 'The Crown also receives 3 extra setup cards.' }
+              { only: EXPERT, text: 'The Crown also receives 3 of the extra setup cards you set aside.' }
             ])
         }),
         table('Turn order', {
@@ -2630,14 +2632,15 @@
           ]),
           opt('you', 'Human', [
             you('Special Envoy', {
+              text: flag('china', '', 'Spend £1 a die. {1-2} Choose one:'),
               list: flag('china',
                 [
                   'Spend £1 a die.',
                   '{1-2} Open one closed order in a region the Company does not control.'
                 ],
                 [
-                  'Spend £1 a die.',
-                  '{1-2} Open trade with China, or open one closed order in a region the Company does not control.'
+                  'Open trade with China.',
+                  'Open one closed order in a region the Company does not control.'
                 ]),
               notes: [{ only: { china: false }, text: 'If you open China, the Superintendent is hired at once under the usual hiring rules, Crown favors included.' }],
               favors: [

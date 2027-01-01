@@ -6,8 +6,52 @@
  *  2. Handbook    spot values re-typed here from the Crown Handbook, compared with the data
  *  3. Engine      climate shift, voting plan, navigation, one-turn answers, the page and its shell
  *  4. Sweep       every stop is built for every climate, setting and answer, and rendered
+ *
+ * The sweeps are shared out between four processes (--jobs N to change that, --jobs 1 for a single one).
+ * Each process runs all the other checks as well; they take little time and are counted once.
  */
 'use strict';
+
+function arg(name) { var i = process.argv.indexOf(name); return i < 0 ? '' : process.argv[i + 1] || ''; }
+var QUIET = process.argv.indexOf('--quiet') >= 0;
+var PART = arg('--part') ? arg('--part').split('/').map(Number) : null; // "0/4": set by the launcher below
+var JOBS = PART ? 1 : arg('--jobs') ? Number(arg('--jobs')) : 4;
+if (!(JOBS >= 1 && JOBS % 1 === 0)) { console.error('--jobs needs a whole number, 1 or more'); process.exit(2); }
+
+function report(r) {
+  if (r.failures.length) {
+    console.error('FAIL  ' + r.failures.length + ' failed, ' + r.passed + ' passed');
+    r.failures.forEach(function (f) { console.error('  x ' + f); });
+    return 1;
+  }
+  if (!QUIET) {
+    console.log('ok    ' + r.passed + ' checks passed');
+    console.log('      ' + (r.views - r.multiViews) + ' views built: ' + r.about);
+    r.more.forEach(function (l) { console.log('      ' + l); });
+    console.log('      ' + r.multiViews + ' views and ' + r.multiPaths + ' paths of games for three or more players, where the Crown does not play');
+  }
+  return 0;
+}
+
+if (JOBS > 1) {
+  var results = [], left = JOBS;
+  var launch = function (i) {
+    require('child_process').execFile(process.execPath, [__filename, '--part', i + '/' + JOBS], { maxBuffer: 1 << 26 }, function (err, out, errText) {
+      try { results[i] = JSON.parse(out); } catch (e) {
+        results[i] = { failures: ['part ' + i + ' of ' + JOBS + ' did not finish: ' + (errText || err || 'no result')], passed: 0, views: 0, multiViews: 0, swept: { passed: 0, views: 0, multiViews: 0 }, more: [] };
+      }
+      if (--left) return;
+      var all = results[0];
+      results.slice(1).forEach(function (r) {
+        ['passed', 'views', 'multiViews'].forEach(function (k) { all[k] += r.swept[k]; });
+        r.failures.forEach(function (f) { if (all.failures.indexOf(f) < 0) all.failures.push(f); });
+      });
+      process.exit(report(all));
+    });
+  };
+  for (var job = 0; job < JOBS; job++) launch(job);
+  return;
+}
 
 var path = require('path');
 var R = require(path.join('..', 'js', 'rules.js'));
@@ -18,12 +62,23 @@ try { V = require(path.join('..', 'js', 'render.js')); } catch (e) { if (e.code 
 
 var CL = ['bull', 'stag', 'lion', 'bear', 'peacock'];
 var failures = [];
-var passed = 0;
+var passed = 0, views = 0, multiViews = 0;
 
 function ok(cond, msg) { if (cond) passed++; else failures.push(msg); }
 function eq(actual, expected, msg) {
   var a = JSON.stringify(actual), b = JSON.stringify(expected);
   ok(a === b, msg + '\n      expected ' + b + '\n      got      ' + a);
+}
+
+// Go through a long list: all of it, or in a parallel run this process's share. What the share adds to the
+// counts is kept apart, so that the launcher can add the shares up.
+var swept = { passed: 0, views: 0, multiViews: 0 };
+function sweep(list, fn) {
+  var before = [passed, views, multiViews];
+  list.forEach(function (x, i) { if (!PART || i % PART[1] === PART[0]) fn(x); });
+  swept.passed += passed - before[0];
+  swept.views += views - before[1];
+  swept.multiViews += multiViews - before[2];
 }
 
 // ---------------------------------------------------------------- 1. structure
@@ -97,6 +152,7 @@ function checkStep(n, at) {
   ok(!!n.title, at + ': step without a title');
   ['text', 'steps', 'list'].forEach(function (k) { checkBy(n[k], at + ' ' + k); });
   ok(n.text === undefined || isBy(n.text) || typeof n.text === 'string', at + ': text must be one piece of text');
+  ok(n.callout === undefined || (typeof n.callout === 'string' && !!n.callout), at + ': a callout must be one piece of text');
   ['steps', 'list', 'notes'].forEach(function (k) { if (n[k] !== undefined) checkLines(n[k], at + ' ' + k); });
   if (n.ladder) {
     checkBy(n.ladder.rungs, at + ' ladder');
@@ -260,7 +316,7 @@ function branchOf(stop, id, c) {
 function texts(lines) { return lines.map(function (l) { return l.text; }); }
 // Everything a step says, as one string.
 function body(s) {
-  return [s.text].concat(texts(s.steps), texts(s.list), texts(s.notes)).join(' ').replace(/\*/g, '');
+  return [s.text].concat(s.callout || [], texts(s.steps), texts(s.list), texts(s.notes)).join(' ').replace(/\*/g, '');
 }
 function favorCosts(stop, title, startsWith, choices, settings) {
   return CL.map(function (cl) {
@@ -331,6 +387,10 @@ ok(/Manager of Shipping/.test(body(stepOf('chairman', 'Allocate the Company Bala
 // p.6-7 Director of Trade, Governor General
 eq(favorCosts('trade', 'Special Envoy', 'Set what the Crown spends', crownAll), [-2, -2, -1, -1, -1], 'trade: force the spend');
 eq(favorCosts('trade', 'Special Envoy', 'The Crown opens trade with China', crownAll), [-3, -3, -3, -3, -3], 'trade: open China');
+eq([false, true].map(function (open) { return texts(stepOf('trade', 'Special Envoy', ctx('lion', youAll, { scenario: 'long', china: open })).list); }), [
+  ['Open trade with China.', 'Open one closed order in a region the Company does not control.'],
+  ['Spend £1 a die.', '{1-2} Open one closed order in a region the Company does not control.']
+], 'trade: your envoy has two choices, one to a line, until China is open');
 eq(favorCosts('trade', 'Special Envoy', 'Open an order', youAll), [1, 1, 1, null, null], 'trade: open an order for the Crown');
 eq(favorCosts('trade', 'Two transfers', 'When this office', youAll), [1, 1, 1, null, null], 'trade: leave things level');
 eq(CL.map(function (c) { return stepOf('trade', 'Two transfers', ctx(c, crownAll, { china: true })).steps.length; }), [3, 3, 4, 3, 4], 'trade: transfer list lengths');
@@ -485,6 +545,11 @@ function titlesOf(stop, c) {
   has(body(stepOf('setup', 'Deal the setup cards', ctx('lion', {}, SOLO))), 'Draw 3, keep 1 and give 2', 'solo setup cards');
   has(body(stepOf('setup', 'Deal the setup cards', ctx('lion', {}, SOLO))), 'you hold 4 and the Crown holds 8', 'solo setup card totals');
   has(body(stepOf('setup', 'Deal the setup cards', ctx('lion', {}, TWO))), 'draws 3, keeps 2 and gives 1', 'two-player setup cards');
+  // Rules of Play, setup: the extra cards come in only with five or six players. Expert gives the Crown 3 of them.
+  [SOLO, TWO].forEach(function (p) {
+    has(stepOf('setup', 'Deal the setup cards', ctx('lion', {}, p)).callout || '', 'Set the 6 extra cards aside', p.players + ': the extra setup cards come out');
+    has(body(stepOf('setup', 'Deal the setup cards', ctx('lion', {}, Object.assign({}, p, { difficulty: 'expert' })))), '3 of the extra setup cards you set aside', p.players + ', Expert: the Crown takes 3 of them');
+  });
   ok(titles('setup', ctx('lion', {}, TWO)).indexOf('The Player Button') >= 0, 'two players use the Player Button');
   ok(titles('setup', ctx('lion', {}, SOLO)).indexOf('The Player Button') < 0, 'a solo game has no Player Button');
   ok(titles('ai-card', ctx('lion', {}, SOLO)).indexOf('The Player Button') < 0, 'no Player Button among the solo tie-breaks');
@@ -1132,6 +1197,7 @@ if (V) (function () {
   // Setup.
   var setup = page('setup', {});
   ok(/class="notice"/.test(setup) && /unofficial player aid/.test(setup), 'setup: the disclaimer is on the page');
+  ok(/<p class="callout"><strong>Take out the extra cards first\.<\/strong>[^<]*<\/p><ul/.test(setup), 'setup: the callout stands above the lines it is about');
   // The Crown's portrait, a print in the Georgian manner: on Setup and on no other page.
   (function () {
     var fig = E.view('setup', {}).figure || {};
@@ -1277,7 +1343,7 @@ var answerSets = [{}].concat(CORE.map(allOf), [Object.assign(allOf('crown'), all
 var extraSets = Object.keys(optionIds).filter(function (o) { return CORE.indexOf(o) < 0; })
   .map(function (o) { return Object.assign(allOf('crown'), allOf(o)); });
 
-var views = 0, bad = 0;
+var bad = 0;
 function badText(s) { return typeof s !== 'string' || /undefined|null|NaN|\[object|byPlayers|bySetting/.test(s); }
 function trouble(msg) { bad++; if (bad < 8) failures.push('sweep: ' + msg); }
 // Wording that belongs to one kind of game must never show in the other.
@@ -1336,10 +1402,10 @@ function inspect(v, s, st, cl, where) {
     }
   }
 }
-settingsGrid.forEach(function (st) {
+sweep(settingsGrid, function (st) {
   answerSets.forEach(function (ch) { CL.forEach(function (cl) { sweepOne(st, ch, cl, { standing: 3, successes: 2 }); }); });
 });
-smallGrid.forEach(function (st) {
+sweep(smallGrid, function (st) {
   extraSets.forEach(function (ch) { CL.forEach(function (cl) { sweepOne(st, ch, cl, {}); }); });
 });
 
@@ -1676,7 +1742,7 @@ var pathsWalked = 0;
 // ---------------------------------------------------------------- Three or more players: a game without the Crown
 // The figures here are typed from the Rules of Play, independently of rules.js.
 
-var multiViews = 0, multiPaths = 0;
+var multiPaths = 0;
 (function () {
   var M = { players: 'multi' };
   function st(o) { return E.normalize({ settings: Object.assign({ players: 'multi' }, o) }).settings; }
@@ -1755,6 +1821,7 @@ var multiViews = 0, multiPaths = 0;
   has(E.view('setup', ctx('lion', {}, { players: 'two' })).notice.join(' '), 'Richard Wilkins', 'setup: a Crown game still credits its designer');
   var deal = stepOf('setup', 'Deal the setup cards', ctx('lion', {}, st({})));
   has(body(deal), 'With five players, add three', 'setup: three extra cards with five players');
+  eq(deal.callout, '', 'setup: no callout to take the extra cards out with three or more');
   has(body(deal), 'With six, add six', 'setup: six extra cards with six players');
   has(body(deal), 'deal them out evenly', 'setup: the cards are dealt evenly');
   has(body(deal), 'Draft variant', 'setup: the draft variant');
@@ -1956,7 +2023,7 @@ var multiViews = 0, multiPaths = 0;
   var sets = [{}].concat(Object.keys(optionIds).map(allOf), [Object.assign(allOf('you'), allOf('yes'), allOf('success')), Object.assign(allOf('vacant'), allOf('no'))]);
   var mbad = 0;
   function mtrouble(msg) { mbad++; if (mbad < 8) failures.push('three or more: ' + msg); }
-  grid.forEach(function (g) {
+  sweep(grid, function (g) {
     sets.forEach(function (chs) {
       ['lion', 'peacock'].forEach(function (cl) {
         var c = { climate: cl, settings: g, choices: chs, shift: { standing: 3, successes: 2 } };
@@ -2030,18 +2097,17 @@ var multiViews = 0, multiPaths = 0;
   }
 })();
 
-var quiet = process.argv.indexOf('--quiet') >= 0;
-if (failures.length) {
-  console.error('FAIL  ' + failures.length + ' failed, ' + passed + ' passed');
-  failures.forEach(function (f) { console.error('  x ' + f); });
-  process.exit(1);
+var result = {
+  failures: failures, passed: passed, views: views, multiViews: multiViews, multiPaths: multiPaths, swept: swept,
+  about: settingsGrid.length + ' games x ' + answerSets.length + ' answer sets and ' + smallGrid.length + ' games x ' + extraSets.length +
+    ' more, each in 5 climates' + (V ? ' and rendered to HTML' : ' (render.js not present yet: HTML not checked)'),
+  more: [
+    pathsWalked + ' ways through Events in India and the Presidency pages walked to the end',
+    votes + ' votes in Parliament and ' + plans + ' runs of the Family phase walked'
+  ]
+};
+if (PART) {
+  require('fs').writeFileSync(1, JSON.stringify(result));
+  process.exit(0);
 }
-if (!quiet) {
-  console.log('ok    ' + passed + ' checks passed');
-  console.log('      ' + (views - multiViews) + ' views built: ' + settingsGrid.length + ' games x ' + answerSets.length + ' answer sets and ' + smallGrid.length + ' games x ' + extraSets.length +
-    ' more, each in 5 climates' + (V ? ' and rendered to HTML' : ' (render.js not present yet: HTML not checked)'));
-  console.log('      ' + pathsWalked + ' ways through Events in India and the Presidency pages walked to the end');
-  console.log('      ' + votes + ' votes in Parliament and ' + plans + ' runs of the Family phase walked');
-  console.log('      ' + multiViews + ' views and ' + multiPaths + ' paths of games for three or more players, where the Crown does not play');
-}
-process.exit(0);
+process.exit(report(result));

@@ -401,6 +401,7 @@
       kind: 'step', nid: nid, who: n.who, title: n.title,
       diff: diffOf(n.only, ctx),
       text: pick(n.text, c) || '',
+      callout: n.callout || '',
       steps: items(pick(n.steps, c), ctx),
       list: items(pick(n.list, c), ctx),
       ladder: n.ladder ? { lead: n.ladder.lead || '', rungs: pick(n.ladder.rungs, c).slice(), end: n.ladder.end || '' } : null,
@@ -739,6 +740,7 @@
           // Without the Crown there is nobody to tell the steps apart by.
           out.push(pad + n.num + '. ' + tag(n.diff) + (v.crown === false ? '' : who + ': ') + n.title);
           if (n.text) out.push(pad + '   ' + plain(n.text));
+          if (n.callout) out.push(pad + '   ! ' + plain(n.callout));
           n.steps.forEach(function (s, i) { out.push(pad + '   ' + (i + 1) + ') ' + tag(s.diff) + plain(s.text)); });
           n.list.forEach(function (s) { out.push(pad + '   - ' + tag(s.diff) + plain(s.text)); });
           if (n.ladder) {

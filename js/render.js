@@ -181,6 +181,7 @@
     h += whoLine(n, view);
     h += '<h2 class="card__title">' + diffBadge(n.diff) + esc(n.title) + '</h2>';
     if (n.text) h += '<p class="card__text">' + fmt(n.text) + '</p>';
+    if (n.callout) h += '<p class="callout">' + fmt(n.callout) + '</p>';
     h += linesHTML(n.steps, true);
     h += linesHTML(n.list, false);
     if (n.ladder) {

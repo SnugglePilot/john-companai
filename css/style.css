@@ -485,6 +485,11 @@ button, select { font: inherit; color: inherit; }
   margin-bottom: 0.6rem; padding-left: 0.7rem; border-left: 3px solid var(--line-strong);
   font-size: 0.93rem; color: var(--ink-2);
 }
+/* Something easily missed, to read before the lines below it. */
+.callout {
+  margin-bottom: 0.7rem; padding: 0.55rem 0.8rem; border-left: 5px solid var(--warn); border-radius: 4px;
+  background: color-mix(in srgb, var(--warn) 13%, transparent);
+}
 .silent {
   margin-bottom: 0.6rem; padding: 0.5rem 0.7rem; border: 1px dashed var(--line-strong); border-radius: 4px;
   font-size: 0.9rem; color: var(--ink-2);

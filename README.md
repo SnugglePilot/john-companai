@@ -54,6 +54,7 @@ build.
 ## Tools
 
     npm run check                 every check; exit code 0 means all passed
+                                  (in four processes; -- --jobs 1 for a single one)
     npm run crown -- stops        list the stops
     npm run crown -- show bombay --climate bear --crown all
     npm run crown -- turn --climate stag --you all
